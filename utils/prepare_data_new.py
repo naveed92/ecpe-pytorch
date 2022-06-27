@@ -1,5 +1,37 @@
 import numpy as np
 
+"""TODO: Set padding element"""
+def build_vocabulary(train_file_path, pad_token='PAD'):
+    """ Build a vocabulary from input text file containing training data
+    
+    Arguments:
+        train_file_path (str): path to txt file where each line is comma delimited and last element of each line is 
+                               a tokenized sentence where tokens are separated by whitespace
+                               
+    Returns:
+        words (list): list of unique tokens in dataset
+        word_idx (dict): dictionary mapping unqiue tokens to id
+        word_idx_rev (dict): dictionary matpping ids to unique tokens
+        
+    """
+    
+    # Build vocabulary
+    words = []
+    inputFile1 = open(train_file_path, 'r', encoding='UTF-8')
+    for line in inputFile1.readlines():
+        line = line.strip().split(',')
+        clause = line[-1]
+        tokens = clause.split()
+        words.extend(tokens)
+    words = set(words) 
+    word_idx = dict((c, k + 1) for k, c in enumerate(words))
+    word_idx_rev = dict((k + 1, c) for k, c in enumerate(words))
+
+    word_idx[pad_token] = 0
+    word_idx_rev[0] = pad_token
+    words = [pad_token] + list(words)
+    
+    return words, word_idx, word_idx_rev
 
 """TODO: Set mean and variance of distribution when sampling for words with no pre-trained vector"""
 def load_w2v(embedding_path, vocabulary):
@@ -36,10 +68,12 @@ def load_w2v(embedding_path, vocabulary):
             vec = list(map(float, w2v[item]))
             hit += 1
         else:
-            # Randomly intitialize
-            vec = list(np.random.rand(embedding_dim) / 5. - 0.1) # 从均匀分布[-0.1,0.1]中随机取
+            # Randomly initialize
+            vec = list(np.random.rand(embedding_dim) / 5. - 0.1)
         embedding.append(vec)
     embedding = np.array(embedding)
+    ### add a noisy embedding in the end for out of vocabulary words
+    # embedding.extend([list(np.random.rand(embedding_dim) / 5. - 0.1)])
     
     # Prints
     print('w2v_file: {}\nall_words: {} hit_words: {}'.format(embedding_path, len(vocabulary), hit))
@@ -67,6 +101,7 @@ def gen_pos_embedding(n_pos=200, dim=50):
     print("embedding_pos.shape: {}".format(embedding_pos.shape))
     return embedding_pos
 
+# TODO: Extend to load_data_pair
 def load_data(input_file, word_idx, max_doc_len=75, max_sen_len=45):
     
     # Init
@@ -136,37 +171,4 @@ def load_data(input_file, word_idx, max_doc_len=75, max_sen_len=45):
     print('load data done!\n')
     
     return doc_ids, y_position, y_cause, y_pairs, x, sen_lens, doc_lens
-
-"""TODO: Set padding element"""
-def build_vocabulary(train_file_path, pad_token='PAD'):
-    """ Build a vocabulary from input text file containing training data
-    
-    Arguments:
-        train_file_path (str): path to txt file where each line is comma delimited and last element of each line is 
-                               a tokenized sentence where tokens are separated by whitespace
-                               
-    Returns:
-        words (list): list of unique tokens in dataset
-        word_idx (dict): dictionary mapping unqiue tokens to id
-        word_idx_rev (dict): dictionary matpping ids to unique tokens
-        
-    """
-    
-    # Build vocabulary
-    words = []
-    inputFile1 = open(train_file_path, 'r', encoding='UTF-8')
-    for line in inputFile1.readlines():
-        line = line.strip().split(',')
-        clause = line[-1]
-        tokens = clause.split()
-        words.extend(tokens)
-    words = set(words)  # 所有不重复词的集合
-    word_idx = dict((c, k + 1) for k, c in enumerate(words)) # 每个词及词的位置
-    word_idx_rev = dict((k + 1, c) for k, c in enumerate(words)) # 每个词及词的位置
-
-    word_idx[pad_token] = 0
-    word_idx_rev[0] = pad_token
-    words = [pad_token] + list(words)
-    
-    return words, word_idx, word_idx_rev
 
