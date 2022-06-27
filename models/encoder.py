@@ -4,6 +4,10 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence
+
+from utils.torch_funcs import lengths_to_mask
+
 class DocEncoder(nn.Module):
     
     def __init__(self, emb_matrix, s_lstm_dim=32, d_lstm_dim=32, n_class=2, p_dropout = 0.2):
