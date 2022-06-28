@@ -1,64 +1,15 @@
 import numpy as np
 
-def load_data_2nd_step(input_file, word_idx, max_doc_len=75, max_sen_len=45):
+def load_data_2nd_step(input_file, word_idx, max_doc_len=30, max_sen_len=45):
+    """Get positive and negative samples for logistic regression model: ECPE Paper"""
+
     print('load data_file: {}'.format(input_file))
-    pair_id_all, pair_id, y, x, sen_len, distance = [], [], [], [], [], []
+    pair_id_all, pair_id, y, x, sen_len = [], [], [], [], []
+    
+    distance = []
     
     n_cut = 0
     
-    inputFile = open(input_file, 'r', encoding='UTF-8')
-    while True:
-        line = inputFile.readline()
-        if line == '': break
-        line = line.strip().split()
-        doc_id = int(line[0])
-        d_len = int(line[1])
-        pairs = eval(inputFile.readline().strip())
-        pair_id_all.extend([doc_id*10000+p[0]*100+p[1] for p in pairs])
-        sen_len_tmp, x_tmp = np.zeros(max_doc_len,dtype=np.int32), np.zeros((max_doc_len, max_sen_len),dtype=np.int32)
-        pos_list, cause_list = [], []
-        for i in range(d_len):
-
-            line = inputFile.readline().strip().split(',')
-
-            if int(line[1].strip())>0:
-                pos_list.append(i+1)
-
-            if int(line[2].strip())>0:
-                cause_list.append(i+1)
-
-            words = line[-1]
-            sen_len_tmp[i] = min(len(words.split()), max_sen_len)
-
-            for j, word in enumerate(words.split()):
-                if j >= max_sen_len:
-                    n_cut += 1
-                    break
-                x_tmp[i][j] = int(word_idx[word])
-
-        for i in pos_list:
-            for j in cause_list:
-                
-                # generate pair id
-                pair_id_cur = doc_id*10000+i*100+j
-
-                pair_id.append(pair_id_cur)
-                y.append([0,1] if pair_id_cur in pair_id_all else [1,0])
-                x.append([x_tmp[i-1],x_tmp[j-1]])
-                sen_len.append([sen_len_tmp[i-1], sen_len_tmp[j-1]])
-                distance.append(j-i+100)
-    y, x, sen_len, distance = map(np.array, [y, x, sen_len, distance])
-    for var in ['y', 'x', 'sen_len', 'distance']:
-        print('{}.shape {}'.format( var, eval(var).shape ))
-    print('n_cut {}, (y-negative, y-positive): {}'.format(n_cut, y.sum(axis=0)))
-    print('load data done!\n')
-    return pair_id_all, pair_id, y, x, sen_len, distance
-
-def load_data_2nd_step_new(input_file, word_idx, max_doc_len = 75, max_sen_len = 45):
-    print('load data_file: {}'.format(input_file))
-    pair_id_all, pair_id, y, x, pair, sen_len, doc_len, related_dis1, related_dis2 = [], [], [], [], [], [], [], [], []
-    
-    n_cut = 0
     inputFile = open(input_file, 'r', encoding='UTF-8')
     while True:
         line = inputFile.readline()
@@ -71,51 +22,69 @@ def load_data_2nd_step_new(input_file, word_idx, max_doc_len = 75, max_sen_len =
         # get pair ids
         pair_id_all.extend([doc_id*10000+p[0]*100+p[1] for p in pairs])
 
-        sen_len_tmp, x_tmp = np.zeros(max_doc_len,dtype=np.int32), np.zeros((max_doc_len, max_sen_len),dtype=np.int32)
+        sen_len_tmp = np.zeros(max_doc_len,dtype=np.int32) 
+        x_tmp = np.zeros((max_doc_len, max_sen_len),dtype=np.int32)
+
         pos_list, cause_list = [], []
-        
+
         for i in range(d_len):
+
+            # Split input
             line = inputFile.readline().strip().split(',')
-            
+
             # Check emotion label
             if int(line[1].strip())>0:
                 pos_list.append(i+1)
-            
+
             # Check cause phrase
             if int(line[2].strip())>0:
                 cause_list.append(i+1)
-            
+
+            # TODO: fix for english
             words = line[-1]
+
+            # Get sentence length
             sen_len_tmp[i] = min(len(words.split()), max_sen_len)
+
+            # Get X feature
             for j, word in enumerate(words.split()):
                 if j >= max_sen_len:
                     n_cut += 1
                     break
                 x_tmp[i][j] = int(word_idx[word])
-
+        
         # Iterate over all pairs of cause and pos
         for i in pos_list:
             for j in cause_list:
                 # generate a pair id
-                pair_id_cur = doc_id*10000+i*100+j
-                pair_id.append(pair_id_cur)
-                y.append([0,1] if pair_id_cur in pair_id_all else [1,0])
-                x.append(x_tmp)
-                doc_len.append(d_len)
-                pair.append([i-1, j-1])
-                sen_len.append(sen_len_tmp)
                 
-                entity1, entity2 = i-1, j-1
-                pos1, pos2 = [], []
-                for a in range(max_doc_len):
-                    pos1.append(a - entity1 + 100)
-                    pos2.append(a - entity2 + 100)
-                related_dis1.append(pos1)
-                related_dis2.append(pos2)
+                pair_id_cur = doc_id*10000+i*100+j
+                
+                # Add to list of ids
+                pair_id.append(pair_id_cur)
+                
+                # Get true label
+                y.append([0,1] if pair_id_cur in pair_id_all else [1,0])
 
-    y, x, pair, sen_len, doc_len, related_dis1, related_dis2 = map(np.array, [y, x, pair, sen_len, doc_len, related_dis1, related_dis2])
-    for var in ['y', 'x', 'sen_len', 'doc_len']:
+                """Diff"""
+
+                # Get feature pair for sentences
+                x.append([x_tmp[i-1], x_tmp[j-1]])
+                
+                # Get sentence lengths of pair
+                sen_len.append([sen_len_tmp[i-1], sen_len_tmp[j-1]])
+
+                # Get distance
+                distance.append(j-i+100)
+
+    # Cast to numpy array
+    y, x, sen_len, distance = map(np.array, [y, x, sen_len, distance])
+
+    # Print output shapes
+    for var in ['y', 'x', 'sen_len', 'distance']:
         print('{}.shape {}'.format( var, eval(var).shape ))
     print('n_cut {}, (y-negative, y-positive): {}'.format(n_cut, y.sum(axis=0)))
     print('load data done!\n')
-    return pair_id_all, pair_id, y, x, pair, sen_len, doc_len, related_dis1, related_dis2
+    
+    # Output
+    return pair_id_all, pair_id, y, x, sen_len, distance

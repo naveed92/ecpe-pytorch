@@ -1,5 +1,6 @@
 import numpy as np
 
+# TODO: Dynamic Padding
 def read_data(input_path):
     """Read ECPE format training data in list of dictionary format
     
@@ -49,7 +50,7 @@ def read_data(input_path):
             words = ','.join(splitted[3:])
 
             # Split words by whitespace (words are pre-tokenized)
-            tokens = words.split()
+            tokens = [word.lower() for word in words.split()]
 
             # Append sentence data to document
             sent = {}
@@ -70,7 +71,7 @@ def read_data(input_path):
 
 import numpy as np
 
-def parse_docs(docs, word2id, max_doc_len=75, max_sen_len=45, oov_token='OOV' ):
+def get_doc_features(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV' ):
     """ Parse input documents and extract features for model-building
     
     Arguments:
@@ -79,6 +80,15 @@ def parse_docs(docs, word2id, max_doc_len=75, max_sen_len=45, oov_token='OOV' ):
             
         word2id (dict):
             dictionary mapping words to indexes
+
+        max_sen_len (int):
+            maximum number of tokens in each sentence to consider, longer sentences are truncated
+
+        max_doc_len (int):
+            maximum number of sentences in each documents to consider, longer documents are truncated
+
+        oov_token (str):
+            string representation of 'out of vocabulary' token for words which do not have pre-trained embedding vector
     
     Returns:
         x (numpy.ndarray):
@@ -100,21 +110,15 @@ def parse_docs(docs, word2id, max_doc_len=75, max_sen_len=45, oov_token='OOV' ):
         doc_lens (numpy.ndarray):
             Array of shape (len(docs)) 
             denoting length of each document, where maximum value is max_doc_len
-            
-        y_pairs (list[list[tuple]]):
-            List of list of tuples containing indexes of emotion, cause pair sentences respectively,
-            with index starting from 1
     
     """
     
-    y_position, y_cause, x, sen_lens, doc_lens, y_pairs = [], [], [], [], [], []
+    y_position, y_cause, x, sen_lens, doc_lens = [], [], [], [], []
 
     # Iterate over documents
     for doc in docs:
 
-        doc_id = doc['doc_id']
         doc_len = len(doc['sentences'])
-
         pos, cause = zip(*doc['pairs'])
 
         y_po = np.zeros(shape=(max_doc_len, 2))
@@ -125,9 +129,10 @@ def parse_docs(docs, word2id, max_doc_len=75, max_sen_len=45, oov_token='OOV' ):
         # Iterate over sentences
         for i, sent in enumerate(doc['sentences']):
             
+            # Max document length cutoff
             if i >= max_doc_len:
                 break
-                
+
             sen_len = len(sent['tokens'])
             sen_len_tmp[i] = min(sen_len, max_sen_len)
 
@@ -153,7 +158,6 @@ def parse_docs(docs, word2id, max_doc_len=75, max_sen_len=45, oov_token='OOV' ):
         y_cause.append(y_ca)
         sen_lens.append(sen_len_tmp)
         doc_lens.append(min(doc_len, max_doc_len))
-        y_pairs.append(doc['pairs'])
 
     # Map placeholder elements to numpy
     x, y_position, y_cause, sen_lens, doc_lens = map(np.array, [x, y_position, y_cause, sen_lens, doc_lens])
@@ -163,7 +167,68 @@ def parse_docs(docs, word2id, max_doc_len=75, max_sen_len=45, oov_token='OOV' ):
         print('{}.shape {}'.format( var, eval(var).shape ))
     print('load data done!\n')
     
-    return x, y_position, y_cause, sen_lens, doc_lens, y_pairs
+    return x, y_position, y_cause, sen_lens, doc_lens
+
+# TODO: Dynamic Padding
+def get_pair_features(docs, max_doc_len=30):
+    """ Parse input documents and extract pairs-wise features from sentences
+    
+    Arguments:
+        docs (list[dict]):
+            list of dictionaries where each element of the list corresponds to one document
+            
+        max_doc_len (int):
+            maximum number of sentences in each documents to consider, longer documents are truncated
+
+    Returns:
+        y_pair (numpy.ndarray):
+            Array of shape (len(docs), max_doc_len * max_doc_len, 2) 
+            specifies whether given sentence pair has a emotion-cause relationship
+            
+        distance (numpy.ndarray):
+            Array of shape (len(docs), max_doc_len * max_doc_len) 
+            distance between sentence pairs, values range from 90 to 110, and is 0 for non-existent sentence pair
+
+    """
+    
+    y_pair, distance = [], []
+    
+    for doc in docs:
+        
+        doc_id = doc['doc_id']
+        doc_len = min(len(doc['sentences']), max_doc_len)
+
+        pairs = doc['pairs']
+        pos_list, cause_list = zip(*pairs)
+        pairs = [[pos_list[i], cause_list[i]] for i in range(len(pos_list))]
+        
+        # Generate unique id for all pairs
+        pair_id_all = [doc_id*10000+p[0]*100+p[1] for p in pairs]
+        
+        # Placeholders
+        y_pair_tmp = np.zeros(shape=(max_doc_len * max_doc_len, 2))
+        distance_tmp = np.zeros(shape=(max_doc_len * max_doc_len, ))
+
+        for i in range(doc_len):
+            for j in range(doc_len):
+                # get pair id to match with true ids
+                pair_id_curr = doc_id*10000+(i+1)*100+(j+1)
+                
+                # Check whether i, j clauses are emotion cause pairs
+                y_pair_tmp[i*max_doc_len+j][int(pair_id_curr in pair_id_all)] = 1
+                
+                # Find the distance between the clauses, and use the same embedding beyond 10 clauses
+                distance_tmp[i*max_doc_len+j] = min(max(j-i+100, 90), 110)
+
+        y_pair.append(y_pair_tmp)
+        distance.append(distance_tmp)
+
+    y_pair, distance = map(np.array, [y_pair, distance])
+
+    for var in ['y_pair', 'distance']:
+        print('{}.shape {}'.format( var, eval(var).shape ))
+        
+    return y_pair, distance
 
 """TODO: Set padding element"""
 def build_vocabulary(train_file_path, pad_token='PAD', oov_token='OOV'):
@@ -186,7 +251,7 @@ def build_vocabulary(train_file_path, pad_token='PAD', oov_token='OOV'):
     for line in inputFile1.readlines():
         line = line.strip().split(',')
         clause = line[-1]
-        tokens = clause.split()
+        tokens = [word.lower() for word in clause.split()]
         words.extend(tokens)
     words = set(words) 
     word_idx = dict((c, k + 1) for k, c in enumerate(words))
