@@ -1,10 +1,10 @@
 import numpy as np
 
-def read_data(input_file):
+def read_data(input_path):
     """Read ECPE format training data in list of dictionary format
     
     Arguments:
-        input_file (string):
+        input_path (string):
             path of .txt file containing data to load
 
     Returns:
@@ -14,6 +14,8 @@ def read_data(input_file):
 
     # List to store documents
     docs = []
+
+    input_file = open(input_path, 'r', encoding='UTF-8')
 
     # Read line by line
     while True:
@@ -49,7 +51,7 @@ def read_data(input_file):
             # Split words by whitespace (words are pre-tokenized)
             tokens = words.split()
 
-            # Append sentence data to output
+            # Append sentence data to document
             sent = {}
             sent['sent_id'] = sent_id
             sent['tokens'] = tokens

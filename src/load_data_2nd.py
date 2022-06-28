@@ -5,6 +5,7 @@ def load_data_2nd_step(input_file, word_idx, max_doc_len=75, max_sen_len=45):
     pair_id_all, pair_id, y, x, sen_len, distance = [], [], [], [], [], []
     
     n_cut = 0
+    
     inputFile = open(input_file, 'r', encoding='UTF-8')
     while True:
         line = inputFile.readline()
@@ -34,7 +35,7 @@ def load_data_2nd_step(input_file, word_idx, max_doc_len=75, max_sen_len=45):
                     n_cut += 1
                     break
                 x_tmp[i][j] = int(word_idx[word])
-                
+
         for i in pos_list:
             for j in cause_list:
                 
