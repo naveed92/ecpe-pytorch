@@ -101,8 +101,8 @@ def gen_pos_embedding(n_pos=200, dim=50):
     print("embedding_pos.shape: {}".format(embedding_pos.shape))
     return embedding_pos
 
-# TODO: Extend to load_data_pair
 def load_data(input_file, word_idx, max_doc_len=75, max_sen_len=45):
+    print('load data_file: {}'.format(input_file))
     
     # Init
     y_position, y_cause, y_pairs, x, sen_lens, doc_lens, doc_ids = [], [], [], [], [], [], []    

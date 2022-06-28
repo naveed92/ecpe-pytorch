@@ -1,4 +1,5 @@
 from sklearn.metrics import precision_score, recall_score, f1_score
+import numpy as np
 
 def acc_prf(pred_y, true_y, doc_len, average='binary'): 
     tmp1, tmp2 = [], []
@@ -17,7 +18,8 @@ def prf_2nd_step(pair_id_all, pair_id, pred_y, fold = 0, save_dir = ''):
     pair_id_filtered = []
     for i in range(len(pair_id)):
         if pred_y[i]:
-            pair_id_filtered.append(pair_id[i])     # pred positive
+            pair_id_filtered.append(pair_id[i]) # pred positive
+            
     def write_log():
         pair_to_y = dict(zip(pair_id, pred_y))
         g = open(save_dir+'pair_log_fold{}.txt'.format(fold), 'w', encoding='UTF-8')

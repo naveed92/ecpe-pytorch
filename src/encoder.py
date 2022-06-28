@@ -6,7 +6,7 @@ import torch.nn.functional as F
 
 from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence
 
-from utils.torch_funcs import lengths_to_mask
+from src.utils import lengths_to_mask
 
 class DocEncoder(nn.Module):
     
