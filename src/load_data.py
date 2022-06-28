@@ -68,8 +68,105 @@ def read_data(input_path):
     print('load data done!\n')
     return docs
 
+import numpy as np
+
+def parse_docs(docs, word2id, max_doc_len=75, max_sen_len=45, oov_token='OOV' ):
+    """ Parse input documents and extract features for model-building
+    
+    Arguments:
+        docs (list[dict]):
+            list of dictionaries where each element of the list corresponds to one document
+            
+        word2id (dict):
+            dictionary mapping words to indexes
+    
+    Returns:
+        x (numpy.ndarray):
+            Array of shape (len(docs), max_doc_len, max_sen_len) 
+            containing indexes of words in sentences
+            
+        y_position (numpy.ndarray):
+            Array of shape (len(docs), max_doc_len, 2) 
+            labelling whether sentences contain emotion or not
+            
+        y_cause (numpy.ndarray):
+            Array of shape (len(docs), max_doc_len, 2) 
+            labelling whether sentences contain cause of emotion or not
+            
+        sen_lens (numpy.ndarray):
+            Array of shape (len(docs), 75) 
+            denoting length of each sentence, where maximum value is max_sen_len
+            
+        doc_lens (numpy.ndarray):
+            Array of shape (len(docs)) 
+            denoting length of each document, where maximum value is max_doc_len
+            
+        y_pairs (list[list[tuple]]):
+            List of list of tuples containing indexes of emotion, cause pair sentences respectively,
+            with index starting from 1
+    
+    """
+    
+    y_position, y_cause, x, sen_lens, doc_lens, y_pairs = [], [], [], [], [], []
+
+    # Iterate over documents
+    for doc in docs:
+
+        doc_id = doc['doc_id']
+        doc_len = len(doc['sentences'])
+
+        pos, cause = zip(*doc['pairs'])
+
+        y_po = np.zeros(shape=(max_doc_len, 2))
+        y_ca = np.zeros(shape=(max_doc_len, 2))
+        sen_len_tmp = np.zeros(shape=max_doc_len, dtype=np.int32)
+        x_tmp = np.zeros(shape=(max_doc_len, max_sen_len), dtype=np.int32)
+        
+        # Iterate over sentences
+        for i, sent in enumerate(doc['sentences']):
+            
+            if i >= max_doc_len:
+                break
+                
+            sen_len = len(sent['tokens'])
+            sen_len_tmp[i] = min(sen_len, max_sen_len)
+
+            y_po[i][int(i+1 in pos)] = 1
+            y_ca[i][int(i+1 in cause)] = 1
+            
+            # Iterate over words
+            for j, word in enumerate(sent['tokens']):
+                
+                # if maximum sentence length is exceeded, truncate remaining
+                if j >= max_sen_len:
+                    break
+                    
+                # add word index to sentence feature vector
+                if word in word2id:
+                    x_tmp[i][j] = int(word2id[word])
+                else:
+                    x_tmp[i][j] = int(word2id[oov_token])
+
+        # Append all elements
+        x.append(x_tmp)
+        y_position.append(y_po)
+        y_cause.append(y_ca)
+        sen_lens.append(sen_len_tmp)
+        doc_lens.append(min(doc_len, max_doc_len))
+        y_pairs.append(doc['pairs'])
+
+    # Map placeholder elements to numpy
+    x, y_position, y_cause, sen_lens, doc_lens = map(np.array, [x, y_position, y_cause, sen_lens, doc_lens])
+
+    # Printing
+    for var in ['x', 'y_position', 'y_cause', 'sen_lens', 'doc_lens']:
+        print('{}.shape {}'.format( var, eval(var).shape ))
+    print('load data done!\n')
+    
+    return x, y_position, y_cause, sen_lens, doc_lens, y_pairs
+
 """TODO: Set padding element"""
-def build_vocabulary(train_file_path, pad_token='PAD'):
+def build_vocabulary(train_file_path, pad_token='PAD', oov_token='OOV'):
     """ Build a vocabulary from input text file containing training data
     
     Arguments:
@@ -97,7 +194,11 @@ def build_vocabulary(train_file_path, pad_token='PAD'):
 
     word_idx[pad_token] = 0
     word_idx_rev[0] = pad_token
-    words = [pad_token] + list(words)
+
+    word_idx[oov_token] = len(words) + 1
+    word_idx_rev[len(words) + 1] = oov_token
+
+    words = [pad_token] + list(words) + [oov_token]
     
     return words, word_idx, word_idx_rev
 
@@ -168,75 +269,4 @@ def gen_pos_embedding(n_pos=200, dim=50):
     embedding_pos[0] = 0.0
     print("embedding_pos.shape: {}".format(embedding_pos.shape))
     return embedding_pos
-
-def load_data(input_file, word_idx, max_doc_len=75, max_sen_len=45):
-    print('load data_file: {}'.format(input_file))
-    
-    # Init
-    y_position, y_cause, y_pairs, x, sen_lens, doc_lens, doc_ids = [], [], [], [], [], [], []    
-    # Prep, n_cut denotes number of truncated sentences
-    n_cut = 0
-    inputFile = open(input_file, 'r', encoding='UTF-8')
-    
-    # Load Doc
-    while True:
-        # Read first line of documnet
-        line = inputFile.readline()
-        # Empty line denotes end of file
-        if line == '': break
-        # split line by whitespace to get doc id and length
-        doc_id, doc_len = line.strip().split()
-        doc_id, doc_len = int(doc_id), int(doc_len)
-        # Read line containig pairs and evaluate as list of tuples
-        pairs = eval('[' + inputFile.readline().strip() + ']')
-        # get list of emotion ids (first) and cause ids (second) from pair tuples
-        pos, cause = zip(*pairs)
-        # Generate target placeholder vectors using max_doc_len, max_sen_len
-        y_po, y_ca = np.zeros(shape=(max_doc_len, 2)), np.zeros(shape=(max_doc_len, 2))
-        # Generate input placeholder vectors using max_doc_len, max_sen_len
-        sen_len_tmp = np.zeros(shape=max_doc_len, dtype=np.int32)
-        x_tmp = np.zeros(shape=(max_doc_len, max_sen_len), dtype=np.int32)
-        
-        # Iterate over sentences
-        for i in range(doc_len):
-            # Read line
-            line = inputFile.readline().strip().split(',')
-            
-            # Set target vector to 1 if sent is emotion or cause sentence
-            y_po[i][int(i+1 in pos)] = 1
-            y_ca[i][int(i+1 in cause)] = 1
-            
-            # Get words in sentence and tokenize
-            words = line[-1]
-            tokens = words.split()
-            # Set sentence length to number of tokens in sentence
-            sen_len_tmp[i] = min(len(tokens), max_sen_len)
-            # Iterate over words
-            for j, word in enumerate(tokens):
-                # if maximum sentence length is exceeded, truncate remaining and increment n_cut counter
-                if j >= max_sen_len:
-                    n_cut += 1
-                    break
-                # add word index to sentence feature vector, 0 vectors now denote padding
-                x_tmp[i][j] = int(word_idx[word])
-        
-        # Append all elements
-        doc_ids.append(doc_id)
-        y_pairs.append(pairs)
-        y_position.append(y_po)
-        y_cause.append(y_ca)
-        x.append(x_tmp)
-        sen_lens.append(sen_len_tmp)
-        doc_lens.append(doc_len)
-    
-    # Map placeholder elements to numpy
-    y_position, y_cause, x, sen_lens, doc_lens = map(np.array, [y_position, y_cause, x, sen_lens, doc_lens])
-    
-    # Printing
-    for var in ['y_position', 'y_cause', 'x', 'sen_lens', 'doc_lens']:
-        print('{}.shape {}'.format( var, eval(var).shape ))
-    print('n_cut {}'.format(n_cut))
-    print('load data done!\n')
-    
-    return doc_ids, y_position, y_cause, y_pairs, x, sen_lens, doc_lens
 
