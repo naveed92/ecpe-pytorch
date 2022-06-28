@@ -10,7 +10,7 @@ tf.disable_v2_behavior()
 import sys, os, time
 
 from utils.tf_funcs import biLSTM, get_weight_variable, att_var, batch_index
-from utils.prepare_data import print_time, load_w2v, acc_prf, load_data
+from utils.load_data_old import print_time, load_w2v, acc_prf, load_data
 
 from absl import app, flags
 
