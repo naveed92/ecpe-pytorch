@@ -1,5 +1,71 @@
 import numpy as np
 
+def read_data(input_file):
+    """Read ECPE format training data in list of dictionary format
+    
+    Arguments:
+        input_file (string):
+            path of .txt file containing data to load
+
+    Returns:
+        docs (list[dict]):
+            list of dictionaries where each element of the list corresponds to one document
+    """
+
+    # List to store documents
+    docs = []
+
+    # Read line by line
+    while True:
+        # Read first line of documnet
+        line = input_file.readline()
+
+        # Empty line denotes end of file
+        if line == '': break
+
+        # Initialize data containers
+        doc = {}
+        sents = []
+
+        # split line by whitespace to get document id and length
+        doc_id, doc_len = line.strip().split()
+        doc_id, doc_len = int(doc_id), int(doc_len)
+
+        # Read line containing pairs and evaluate as list of tuples
+        pairs = eval('[' + input_file.readline().strip() + ']')
+        
+        # Iterate over sentences
+        for i in range(doc_len):
+            # Read line
+            line = input_file.readline().strip()
+            splitted = line.split(',')
+
+            # First 3 elements correspond to sentence id, emotion tag, and the emotion's token span
+            sent_id, emotion, phrase = splitted[0], splitted[1], splitted[2]
+
+            # Join all remaining parts to get the sentence
+            words = ','.join(splitted[3:])
+
+            # Split words by whitespace (words are pre-tokenized)
+            tokens = words.split()
+
+            # Append sentence data to output
+            sent = {}
+            sent['sent_id'] = sent_id
+            sent['tokens'] = tokens
+            sent['emotion'] = emotion
+            sent['phrase'] = phrase
+            sents.append(sent)
+
+        # Append document data to output
+        doc['doc_id'] = doc_id
+        doc['pairs'] = pairs
+        doc['sentences'] = sents
+        docs.append(doc)
+    
+    print('load data done!\n')
+    return docs
+
 """TODO: Set padding element"""
 def build_vocabulary(train_file_path, pad_token='PAD'):
     """ Build a vocabulary from input text file containing training data

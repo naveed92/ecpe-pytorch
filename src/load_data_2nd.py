@@ -17,21 +17,30 @@ def load_data_2nd_step(input_file, word_idx, max_doc_len=75, max_sen_len=45):
         sen_len_tmp, x_tmp = np.zeros(max_doc_len,dtype=np.int32), np.zeros((max_doc_len, max_sen_len),dtype=np.int32)
         pos_list, cause_list = [], []
         for i in range(d_len):
+
             line = inputFile.readline().strip().split(',')
+
             if int(line[1].strip())>0:
                 pos_list.append(i+1)
+
             if int(line[2].strip())>0:
                 cause_list.append(i+1)
+
             words = line[-1]
             sen_len_tmp[i] = min(len(words.split()), max_sen_len)
+
             for j, word in enumerate(words.split()):
                 if j >= max_sen_len:
                     n_cut += 1
                     break
                 x_tmp[i][j] = int(word_idx[word])
+                
         for i in pos_list:
             for j in cause_list:
+                
+                # generate pair id
                 pair_id_cur = doc_id*10000+i*100+j
+
                 pair_id.append(pair_id_cur)
                 y.append([0,1] if pair_id_cur in pair_id_all else [1,0])
                 x.append([x_tmp[i-1],x_tmp[j-1]])
@@ -57,18 +66,24 @@ def load_data_2nd_step_new(input_file, word_idx, max_doc_len = 75, max_sen_len =
         doc_id = int(line[0])
         d_len = int(line[1])
         pairs = eval(inputFile.readline().strip())
+
+        # get pair ids
         pair_id_all.extend([doc_id*10000+p[0]*100+p[1] for p in pairs])
+
         sen_len_tmp, x_tmp = np.zeros(max_doc_len,dtype=np.int32), np.zeros((max_doc_len, max_sen_len),dtype=np.int32)
         pos_list, cause_list = [], []
         
         for i in range(d_len):
             line = inputFile.readline().strip().split(',')
             
+            # Check emotion label
             if int(line[1].strip())>0:
                 pos_list.append(i+1)
             
+            # Check cause phrase
             if int(line[2].strip())>0:
                 cause_list.append(i+1)
+            
             words = line[-1]
             sen_len_tmp[i] = min(len(words.split()), max_sen_len)
             for j, word in enumerate(words.split()):
@@ -76,8 +91,11 @@ def load_data_2nd_step_new(input_file, word_idx, max_doc_len = 75, max_sen_len =
                     n_cut += 1
                     break
                 x_tmp[i][j] = int(word_idx[word])
+
+        # Iterate over all pairs of cause and pos
         for i in pos_list:
             for j in cause_list:
+                # generate a pair id
                 pair_id_cur = doc_id*10000+i*100+j
                 pair_id.append(pair_id_cur)
                 y.append([0,1] if pair_id_cur in pair_id_all else [1,0])
