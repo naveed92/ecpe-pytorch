@@ -1,7 +1,7 @@
 import numpy as np
 
 # TODO: Dynamic Padding
-def get_pair_features(docs, max_doc_len=30):
+def get_pair_features_e2e(docs, max_doc_len=30):
     """ Parse input documents and extract pairs-wise features from sentences for E2E paper: https://aaditya-singh.github.io/data/ECPE.pdf
     
     Arguments:
@@ -26,6 +26,7 @@ def get_pair_features(docs, max_doc_len=30):
     
     for doc in docs:
         
+        # Get document id and emotion cause pairs
         doc_id = doc['doc_id']
         pairs = doc['pairs']
 
@@ -34,7 +35,7 @@ def get_pair_features(docs, max_doc_len=30):
         # Generate unique id for all pairs
         pair_id_all = [doc_id*10000+p[0]*100+p[1] for p in pairs]
         
-        # Placeholders
+        # Data containers
         y_pair_tmp = np.zeros(shape=(max_doc_len * max_doc_len, 2))
         distance_tmp = np.zeros(shape=(max_doc_len * max_doc_len, ))
 

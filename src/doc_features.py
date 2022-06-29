@@ -50,6 +50,7 @@ def get_doc_features(doc, word2id, max_doc_len=30, max_sen_len=45, oov_token='OO
     pairs = doc['pairs']
     emotion_list, cause_list = zip(*pairs)
 
+    # Data containers
     x = np.zeros(shape=(max_doc_len, max_sen_len), dtype=np.int32)
     y_emotion = np.zeros(shape=(max_doc_len, 2), dtype=np.int32)
     y_cause = np.zeros(shape=(max_doc_len, 2), dtype=np.int32)
@@ -63,7 +64,7 @@ def get_doc_features(doc, word2id, max_doc_len=30, max_sen_len=45, oov_token='OO
             break
 
         sen_lens[i] = min(len(sent['tokens']), max_sen_len)
-
+        
         y_emotion[i][int(i+1 in emotion_list)] = 1
         y_cause[i][int(i+1 in cause_list)] = 1
         
@@ -75,10 +76,7 @@ def get_doc_features(doc, word2id, max_doc_len=30, max_sen_len=45, oov_token='OO
                 break
                 
             # add word index to sentence feature vector
-            if word in word2id:
-                x[i][j] = int(word2id[word])
-            else:
-                x[i][j] = int(word2id[oov_token])
+            x[i][j] = word2id[word] if word in word2id else word2id[oov_token]
     
     return x, y_emotion, y_cause, sen_lens, doc_len, pairs
 

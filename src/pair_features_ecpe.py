@@ -2,26 +2,31 @@ import numpy as np
 
 # TODO: Negative sampling
 # TODO: Pass in X as input
-def get_features_2nd_step_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV'):
+def get_pair_features_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV'):
     """Get positive and negative samples for logistic regression model of ECPE Paper: https://aaditya-singh.github.io/data/ECPE.pdf"""
 
     pair_id, y, x, sen_len, distance = [], [], [], [], []
     
     for doc in docs:
 
+        # Get document id and emotion cause pairs
         doc_id = doc['doc_id']
         pairs = doc['pairs']
 
         # Generate unique id for all pairs
         pair_id_all = [doc_id*10000+p[0]*100+p[1] for p in pairs]
         
-        sen_len_tmp = np.zeros(shape=max_doc_len, dtype=np.int32)
-        x_tmp = np.zeros(shape=(max_doc_len, max_sen_len), dtype=np.int32)
-
+        # Get indexes of emotion and cause sentences
         pos_list, cause_list = zip(*doc['pairs'])
+        pos_list, cause_list = list(set(pos_list)), list(set(cause_list))
         pos_list = [pos for pos in pos_list if pos <= max_doc_len]
         cause_list = [cause for cause in cause_list if cause <= max_doc_len]
 
+        # Data containers
+        sen_len_tmp = np.zeros(shape=max_doc_len, dtype=np.int32)
+        x_tmp = np.zeros(shape=(max_doc_len, max_sen_len), dtype=np.int32)
+
+        # Iterate over sentences
         for i, sent in enumerate(doc['sentences']):
 
             # Max document length cutoff
