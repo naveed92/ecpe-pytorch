@@ -2,15 +2,19 @@ import numpy as np
 
 # TODO: Negative sampling
 # TODO: Pass in X as input
-def get_features_2nd_step_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV'):
-    """Get positive and negative samples for logistic regression model: ECPE Paper"""
+def get_features_2nd_step_dqan(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV'):
+    """Get positive and negative samples for logistic regression model for DQAN Paper: https://arxiv.org/pdf/2104.07221.pdf"""
 
-    pair_id, y, x, sen_len, distance = [], [], [], [], []
+    pair_id, y, x, sen_len = [], [], [], []
+    
+    pair, doc_lens, related_dis1, related_dis2 = [], [], [], []
     
     for doc in docs:
 
         doc_id = doc['doc_id']
         pairs = doc['pairs']
+
+        doc_len = min(len(doc['sentences']), max_doc_len)
 
         # Generate unique id for all pairs
         pair_id_all = [doc_id*10000+p[0]*100+p[1] for p in pairs]
@@ -42,39 +46,52 @@ def get_features_2nd_step_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oo
                     x_tmp[i][j] = int(word2id[word])
                 else:
                     x_tmp[i][j] = int(word2id[oov_token])
-        
+
         # Iterate over all pairs of cause and pos
         for i in pos_list:
             for j in cause_list:
                 # generate a pair id
-                
+
                 pair_id_cur = doc_id*10000+i*100+j
-                
+
                 # Add to list of ids
                 pair_id.append(pair_id_cur)
-                
+
                 # Get true label
                 y.append([0,1] if pair_id_cur in pair_id_all else [1,0])
 
                 """Diff"""
 
-                # Get feature pair for sentences
-                x.append([x_tmp[i-1], x_tmp[j-1]])
+                # Get feature for entire doc
+                x.append(x_tmp)
+
+                # Get entire doc len
+                doc_lens.append(doc_len)
+
+                # Get pair ids
+                pair.append([i-1, j-1])
+
+                # get lengths for all sentences
+                sen_len.append(sen_len_tmp)
                 
-                # Get sentence lengths of pair
-                sen_len.append([sen_len_tmp[i-1], sen_len_tmp[j-1]])
+                # Instead of distance between cause and pos
+                # we take the distance from pos and cause to each sentence in document
+                # as a feature, this allows to use entire document information
+                entity1, entity2 = i-1, j-1
+                pos1, pos2 = [], []
+                for a in range(max_doc_len):
+                    pos1.append(a - entity1 + 100)
+                    pos2.append(a - entity2 + 100)
+                related_dis1.append(pos1)
+                related_dis2.append(pos2)
 
-                # Get distance
-                distance.append(j-i+100)
-
-    # Cast to numpy array
-    y, x, sen_len, distance = map(np.array, [y, x, sen_len, distance])
-
+     # Cast to numpy array
+    y, x, pair, sen_len, doc_lens, related_dis1, related_dis2 = map(np.array, [y, x, pair, sen_len, doc_lens, related_dis1, related_dis2])
+    
     # Print output shapes
-    for var in ['y', 'x', 'sen_len', 'distance']:
+    for var in ['y', 'x', 'pair', 'sen_len', 'doc_lens', 'related_dis1', 'related_dis2']:
         print('{}.shape {}'.format( var, eval(var).shape ))
     print('(y-negative, y-positive): {}'.format(y.sum(axis=0)))
     print('load data done!\n')
-    
-    # Output
-    return pair_id, y, x, sen_len, distance
+    return pair_id, y, x, pair, sen_len, doc_lens, related_dis1, related_dis2
+
