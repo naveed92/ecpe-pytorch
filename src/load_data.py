@@ -71,7 +71,7 @@ def read_data(input_path):
 
 import numpy as np
 
-def get_doc_features(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV' ):
+def get_doc_features(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV'):
     """ Parse input documents and extract features for model-building
     
     Arguments:
@@ -118,8 +118,8 @@ def get_doc_features(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='O
     # Iterate over documents
     for doc in docs:
 
-        doc_len = len(doc['sentences'])
-        pos, cause = zip(*doc['pairs'])
+        doc_len = min(len(doc['sentences']), max_doc_len)
+        pos_list, cause_list = zip(*doc['pairs'])
 
         y_po = np.zeros(shape=(max_doc_len, 2))
         y_ca = np.zeros(shape=(max_doc_len, 2))
@@ -133,11 +133,10 @@ def get_doc_features(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='O
             if i >= max_doc_len:
                 break
 
-            sen_len = len(sent['tokens'])
-            sen_len_tmp[i] = min(sen_len, max_sen_len)
+            sen_len_tmp[i] = min(len(sent['tokens']), max_sen_len)
 
-            y_po[i][int(i+1 in pos)] = 1
-            y_ca[i][int(i+1 in cause)] = 1
+            y_po[i][int(i+1 in pos_list)] = 1
+            y_ca[i][int(i+1 in cause_list)] = 1
             
             # Iterate over words
             for j, word in enumerate(sent['tokens']):
@@ -196,12 +195,10 @@ def get_pair_features(docs, max_doc_len=30):
     for doc in docs:
         
         doc_id = doc['doc_id']
+        pairs = doc['pairs']
+
         doc_len = min(len(doc['sentences']), max_doc_len)
 
-        pairs = doc['pairs']
-        pos_list, cause_list = zip(*pairs)
-        pairs = [[pos_list[i], cause_list[i]] for i in range(len(pos_list))]
-        
         # Generate unique id for all pairs
         pair_id_all = [doc_id*10000+p[0]*100+p[1] for p in pairs]
         

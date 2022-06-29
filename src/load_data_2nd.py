@@ -1,57 +1,47 @@
 import numpy as np
 
-def load_data_2nd_step(input_file, word_idx, max_doc_len=30, max_sen_len=45):
+# TODO: Negative sampling
+# TODO: Pass in X as input
+def get_features_2nd_step_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV'):
     """Get positive and negative samples for logistic regression model: ECPE Paper"""
 
-    print('load data_file: {}'.format(input_file))
-    pair_id_all, pair_id, y, x, sen_len = [], [], [], [], []
+    pair_id, y, x, sen_len, distance = [], [], [], [], []
     
-    distance = []
-    
-    n_cut = 0
-    
-    inputFile = open(input_file, 'r', encoding='UTF-8')
-    while True:
-        line = inputFile.readline()
-        if line == '': break
-        line = line.strip().split()
-        doc_id = int(line[0])
-        d_len = int(line[1])
-        pairs = eval(inputFile.readline().strip())
+    for doc in docs:
 
-        # get pair ids
-        pair_id_all.extend([doc_id*10000+p[0]*100+p[1] for p in pairs])
+        doc_id = doc['doc_id']
+        pairs = doc['pairs']
 
-        sen_len_tmp = np.zeros(max_doc_len,dtype=np.int32) 
-        x_tmp = np.zeros((max_doc_len, max_sen_len),dtype=np.int32)
+        # Generate unique id for all pairs
+        pair_id_all = [doc_id*10000+p[0]*100+p[1] for p in pairs]
+        
+        sen_len_tmp = np.zeros(shape=max_doc_len, dtype=np.int32)
+        x_tmp = np.zeros(shape=(max_doc_len, max_sen_len), dtype=np.int32)
 
-        pos_list, cause_list = [], []
+        pos_list, cause_list = zip(*doc['pairs'])
+        pos_list = [pos for pos in pos_list if pos <= max_doc_len]
+        cause_list = [cause for cause in cause_list if cause <= max_doc_len]
 
-        for i in range(d_len):
+        for i, sent in enumerate(doc['sentences']):
 
-            # Split input
-            line = inputFile.readline().strip().split(',')
+            # Max document length cutoff
+            if i >= max_doc_len:
+                break
 
-            # Check emotion label
-            if int(line[1].strip())>0:
-                pos_list.append(i+1)
+            sen_len_tmp[i] = min(len(sent['tokens']), max_sen_len)
 
-            # Check cause phrase
-            if int(line[2].strip())>0:
-                cause_list.append(i+1)
-
-            # TODO: fix for english
-            words = line[-1]
-
-            # Get sentence length
-            sen_len_tmp[i] = min(len(words.split()), max_sen_len)
-
-            # Get X feature
-            for j, word in enumerate(words.split()):
+            # Iterate over words
+            for j, word in enumerate(sent['tokens']):
+                
+                # if maximum sentence length is exceeded, truncate remaining
                 if j >= max_sen_len:
-                    n_cut += 1
                     break
-                x_tmp[i][j] = int(word_idx[word])
+                    
+                # add word index to sentence feature vector
+                if word in word2id:
+                    x_tmp[i][j] = int(word2id[word])
+                else:
+                    x_tmp[i][j] = int(word2id[oov_token])
         
         # Iterate over all pairs of cause and pos
         for i in pos_list:
@@ -83,8 +73,8 @@ def load_data_2nd_step(input_file, word_idx, max_doc_len=30, max_sen_len=45):
     # Print output shapes
     for var in ['y', 'x', 'sen_len', 'distance']:
         print('{}.shape {}'.format( var, eval(var).shape ))
-    print('n_cut {}, (y-negative, y-positive): {}'.format(n_cut, y.sum(axis=0)))
+    print('(y-negative, y-positive): {}'.format(y.sum(axis=0)))
     print('load data done!\n')
     
     # Output
-    return pair_id_all, pair_id, y, x, sen_len, distance
+    return pair_id, y, x, sen_len, distance
