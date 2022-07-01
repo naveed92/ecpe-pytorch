@@ -135,6 +135,9 @@ class DocEncoder(nn.Module):
         h_softmax = F.softmax(h_out, dim=2)
         
         doc_mask = lengths_to_mask(doc_lens, max_len=self.max_doc_len)
+
+        # doc_mask = lengths_to_mask(doc_lens)
+
         weights = doc_mask.float().unsqueeze(2).repeat((1,1, self.n_class))
 
         loss = F.binary_cross_entropy(h_softmax.float(), y.float(), weight=weights, reduction='mean')
