@@ -10,12 +10,13 @@ from src.utils import lengths_to_mask
 
 class DocEncoder(nn.Module):
     
-    def __init__(self, emb_matrix, s_lstm_dim=32, d_lstm_dim=32, n_class=2, p_dropout = 0.2):
+    def __init__(self, emb_matrix, max_doc_len, s_lstm_dim=32, d_lstm_dim=32, n_class=2, p_dropout = 0.2):
         super().__init__()
         
         self.n_hidden = s_lstm_dim * 2
         self.p_dropout = p_dropout
         self.n_class = n_class
+        self.max_doc_len = max_doc_len
         
         n_vocab, embed_dim = emb_matrix.shape
 
@@ -133,7 +134,7 @@ class DocEncoder(nn.Module):
         
         h_softmax = F.softmax(h_out, dim=2)
         
-        doc_mask = lengths_to_mask(doc_len, max_len=max_doc_len)
+        doc_mask = lengths_to_mask(doc_lens, max_len=self.max_doc_len)
         weights = doc_mask.float().unsqueeze(2).repeat((1,1, self.n_class))
 
         loss = F.binary_cross_entropy(h_softmax.float(), y.float(), weight=weights, reduction='mean')
