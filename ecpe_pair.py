@@ -31,7 +31,7 @@ flags.DEFINE_string('log_file_name', '', 'name of log file')
 # >>>>>>>>>>>>>>>>>>>> For Training <<<<<<<<<<<<<<<<<<<< #
 flags.DEFINE_integer('training_iter', 10, 'number of train iter')
 flags.DEFINE_string('scope', 'P_cause', 'RNN scope')
-# not easy to tune , a good posture of using data to train model is very important
+# not easy to tune, a good posture of using data to train model is very important
 flags.DEFINE_integer('batch_size', 32, 'number of example per batch')
 flags.DEFINE_float('learning_rate', 0.005, 'learning rate')
 flags.DEFINE_float('keep_prob1', 0.5, 'word embedding training dropout keep prob')
