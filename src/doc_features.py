@@ -84,7 +84,10 @@ def get_doc_features_batch(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
     """ Parse input documents and extract features for model-building
     
     Arguments:
-        * Same as get_doc_features
+        docs (list[dict]):
+            list of dictionary objects containing the document and labels
+            
+        * Remaining arguments same as get_doc_features
     
     Returns:
         x (numpy.ndarray):

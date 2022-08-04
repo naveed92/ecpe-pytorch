@@ -1,7 +1,7 @@
 import numpy as np
 
 # TODO: Dynamic Padding
-def read_data(input_path):
+def load_data(input_path):
     """Read ECPE format training data in list of dictionary format
     
     Arguments:
