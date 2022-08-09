@@ -15,8 +15,8 @@ from src.utils import lengths_to_mask
 
 class LstmSentEncoder(nn.Module):
     
-    def __init__(self):
-        super().__init__(self, emb_matrix, s_lstm_dim=32, p_dropout=0.2)
+    def __init__(self, emb_matrix, s_lstm_dim=32, p_dropout=0.2):
+        super().__init__()
 
         self.n_hidden = s_lstm_dim * 2
         self.p_dropout = p_dropout
@@ -112,7 +112,7 @@ class LstmSentEncoder(nn.Module):
 
 class LstmDocEncoder(nn.Module):
     
-    def __init__(self, n_hidden=64, d_lstm_dim=32, p_dropout=0.2):
+    def __init__(self, n_hidden=64, d_lstm_dim=32, p_dropout=0.2, n_class=2):
         super().__init__()
 
         self.p_dropout = p_dropout
@@ -125,14 +125,14 @@ class LstmDocEncoder(nn.Module):
         # Pred layer
         self.pred_layer = nn.Linear(2 * d_lstm_dim, n_class)
     
-    def forward(self, x, max_doc_len):
+    def forward(self, x, doc_lens, max_doc_len):
 
         """Dialog level lstm"""
         # Concat preds here for interactive model
         # s = tf.concat([s, pred_cause], 2) # Uncomment for P_cause and P_emotion
 
         # Padding, packing and lstm
-        h_att_packed = pack_padded_sequence(h_att_reshaped, doc_lens.tolist(), batch_first=True, enforce_sorted=False)
+        h_att_packed = pack_padded_sequence(x, doc_lens.tolist(), batch_first=True, enforce_sorted=False)
         h_doc_packed, _ = self.lstm_doc(h_att_packed)
         h_doc, _ = pad_packed_sequence(h_doc_packed, batch_first=True, total_length=max_doc_len)  # (batch_size, max_doc_len, lstm2_hidden_size*2)
         
@@ -154,7 +154,7 @@ class HBiLstmClassifier(nn.Module):
         self.max_doc_len = max_doc_len
 
         self.sent_encoder = LstmSentEncoder(emb_matrix, s_lstm_dim, p_dropout)
-        self.doc_encoder = LstmDocEncoder(self.n_hidden, d_lstm_dim, p_dropout)
+        self.doc_encoder = LstmDocEncoder(self.n_hidden, d_lstm_dim, p_dropout, n_class)
     
     def forward(self, x, sent_lens, doc_lens):
 
@@ -165,7 +165,7 @@ class HBiLstmClassifier(nn.Module):
         """Get max sentence and document lengths"""
         max_doc_len, max_sent_len = x.shape[1], x.shape[2]
 
-        h_att, max_doc_len = self.sent_encoder(x, sent_lens, max_sent_len)
+        h_att = self.sent_encoder(x, sent_lens, max_sent_len)
 
         h_att_reshaped = h_att.reshape(-1, max_doc_len, self.n_hidden) # (batch_size, max_doc_len, n_hidden)
 
