@@ -230,7 +230,7 @@ class IndependentMultitaskClassifier(nn.Module):
         # TODO: compute these directly in encoders
         max_doc_len, max_sent_len = x.shape[1], x.shape[2]
 
-        h_att, max_doc_len = self.sent_encoder(x, sent_lens, max_sent_len)
+        h_att = self.sent_encoder(x, sent_lens, max_sent_len)
 
         h_att_reshaped = h_att.reshape(-1, max_doc_len, self.n_hidden) # (batch_size, max_doc_len, n_hidden)
 
@@ -249,8 +249,8 @@ class IndependentMultitaskClassifier(nn.Module):
         h_emotion_s = F.softmax(h_emotion, dim=2)
         h_cause_s = F.softmax(h_cause, dim=2)
 
-        emotion_loss = F.binary_cross_entropy(h_emotion_s.float(), y.float(), weight=weights, reduction='mean')
-        cause_loss = F.binary_cross_entropy(h_cause_s.float(), y.float(), weight=weights, reduction='mean')
+        emotion_loss = F.binary_cross_entropy(h_emotion_s.float(), y_emotion.float(), weight=weights, reduction='mean')
+        cause_loss = F.binary_cross_entropy(h_cause_s.float(), y_cause.float(), weight=weights, reduction='mean')
 
         # TODO: Apply L2 Regularization by changing weight_decay parameter
         loss = (self.w_emotion * emotion_loss) + (self.w_cause * cause_loss)
