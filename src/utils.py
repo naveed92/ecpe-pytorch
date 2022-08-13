@@ -14,17 +14,17 @@ def lengths_to_mask(length, max_len=None, dtype=None):
         mask = torch.as_tensor(mask, dtype=dtype, device=length.device)
     return mask
 
-def get_pair_data(file_name, doc_id, doc_len, y_pairs, pred_y_cause, pred_y_pos, x, sen_len, word_idx_rev):
+def write_pair_data(file_name, doc_id, doc_len, y_pairs, pred_y_cause, pred_y_pos, x, sen_len, id2word):
     # Write predictions to file
     g = open(file_name, 'w')
     for i in range(len(doc_id)):
-        g.write(doc_id[i]+' '+str(doc_len[i])+'\n')
-        g.write(str(y_pairs[i])+'\n')
+        g.write(str(doc_id[i]) + ' ' + str(doc_len[i]) + '\n')
+        g.write(str(y_pairs[i]) + '\n')
         for j in range(doc_len[i]):
             clause = ''
             for k in range(sen_len[i][j]):
-                clause = clause + word_idx_rev[x[i][j][k]] + ' '
-            g.write(str(j+1)+', '+str(pred_y_pos[i][j])+', '+str(pred_y_cause[i][j])+', '+clause+'\n')
+                clause = clause + id2word[x[i][j][k]] + ' '
+            g.write(str(j+1) + ', ' + str(pred_y_pos[i][j]) + ', ' + str(pred_y_cause[i][j]) + ', ' + clause + '\n')
     print('write {} done'.format(file_name))
 
 def dump_json(file, path):
