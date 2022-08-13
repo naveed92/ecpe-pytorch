@@ -8,6 +8,8 @@ from src.utils import lengths_to_mask
 class MultitaskClassifier(nn.Module):
 
     def __init__(self, n_class, w_first, w_second):
+        
+        super().__init__()
 
         self.n_class = n_class
         self.w_first = w_first
