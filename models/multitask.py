@@ -5,12 +5,13 @@ from models.components import LstmSentEncoder, LstmDocEncoder
 
 from src.utils import lengths_to_mask
 
-# TODO: fix duplicate code in __init__
-
 class MultitaskClassifier(nn.Module):
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, n_class, w_first, w_second):
+
+        self.n_class = n_class
+        self.w_first = w_first
+        self.w_second = w_second
 
     def loss(self, x, sent_lens, doc_lens, y_first, y_second):
 
@@ -40,20 +41,14 @@ class MultitaskClassifier(nn.Module):
 
 class IndependentMultitaskClassifier(MultitaskClassifier):
     
-    def __init__(self, emb_matrix, s_lstm_dim=32, d_lstm_dim=32, 
-                 n_class=2, p_dropout=0.2, w_first=0.5, w_second=0.5):
-        super().__init__()
+    def __init__(self, emb_matrix, s_lstm_dim=32, d_lstm_dim=32, n_class=2, p_dropout=0.2, w_first=0.5, w_second=0.5):
+
+        super().__init__(n_class, w_first, w_second)
 
         self.n_hidden = s_lstm_dim * 2
-        
-        self.p_dropout = p_dropout
-        self.n_class = n_class
 
         self.sent_encoder = LstmSentEncoder(emb_matrix, s_lstm_dim, p_dropout)
 
-        self.w_first = w_first
-        self.w_second = w_second
-        
         ### independent ###
         self.first_encoder = LstmDocEncoder(self.n_hidden, d_lstm_dim, p_dropout)
         self.second_encoder = LstmDocEncoder(self.n_hidden, d_lstm_dim, p_dropout)
@@ -64,7 +59,7 @@ class IndependentMultitaskClassifier(MultitaskClassifier):
         # sent_lens -> (batch_size, max_doc_len)
         # doc_lens -> (batch_size)
 
-        """Get max sentence and document lengths"""
+        ### Get max sentence and document lengths ###
         # TODO: compute these directly in encoders
         max_doc_len, max_sent_len = x.shape[1], x.shape[2]
 
@@ -80,41 +75,32 @@ class IndependentMultitaskClassifier(MultitaskClassifier):
 
 class InteractiveMultitaskClassifier(MultitaskClassifier):
 
-    def __init__(self, emb_matrix, s_lstm_dim=32, d_lstm_dim=32, 
-                 n_class=2, p_dropout=0.2, w_first=0.5, w_second=0.5):
-        super().__init__()
+    def __init__(self, emb_matrix, s_lstm_dim=32, d_lstm_dim=32, n_class=2, p_dropout=0.2, w_first=0.5, w_second=0.5):
+
+        super().__init__(n_class, w_first, w_second)
 
         self.n_hidden = s_lstm_dim * 2
-        
-        self.p_dropout = p_dropout
-        self.n_class = n_class
 
         self.sent_encoder = LstmSentEncoder(emb_matrix, s_lstm_dim, p_dropout)
 
-        self.w_first = w_first
-        self.w_second = w_second
-
-        """interactive: Modified for second"""
+        ### interactive: Modified for second ###
         self.first_encoder = LstmDocEncoder(self.n_hidden, d_lstm_dim, p_dropout)
         self.second_encoder = LstmDocEncoder(self.n_hidden + self.n_class, d_lstm_dim, p_dropout)
 
     def forward(self, x, sent_lens, doc_lens):
 
-        # TODO: In progress
-
         # x -> (batch_size, max_doc_len, max_sent_len)
         # sent_lens -> (batch_size, max_doc_len)
         # doc_lens -> (batch_size)
 
-        """Get max sentence and document lengths"""
+        ### Get max sentence and document lengths ###
         # TODO: compute these directly in encoders
         max_doc_len, max_sent_len = x.shape[1], x.shape[2]
 
         h_att = self.sent_encoder(x, sent_lens, max_sent_len)
-
         h_att_reshaped = h_att.reshape(-1, max_doc_len, self.n_hidden) # (batch_size, max_doc_len, n_hidden)
 
-        """interactive: concat step for second"""
+        ### interactive: concat step for second ###
         h_first = self.first_encoder(h_att_reshaped, doc_lens, max_doc_len)
         h_concat = torch.cat((h_att_reshaped, h_first), -1) # (batch_size, max_doc_len, n_hidden + n_class)
         h_second = self.second_encoder(h_concat, doc_lens, max_doc_len)
