@@ -1,5 +1,7 @@
-# TODO: Models for
-# Pair Classifier
+import torch
+import torch.nn as nn
+
+# TODO: Models for Pair classification
 
 class PairClassifier(nn.Module):
 
