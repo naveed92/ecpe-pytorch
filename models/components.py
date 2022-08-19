@@ -8,6 +8,7 @@ from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence
 
 from src.utils import lengths_to_mask
 
+# TODO: Move pred layer to classiifer
 # TODO: Separate reshaping part from sent encoder
 # TODO: Separate attention module
 # TODO: Modularize lstm layer
