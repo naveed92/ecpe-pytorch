@@ -246,7 +246,7 @@ def get_pair_features_dqan(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
     y_pair, x_pair, pair_idx, sen_lens, doc_lens, related_dis1, related_dis2 = map(np.array, [y_pair, x_pair, pair_idx, sen_lens, doc_lens, related_dis1, related_dis2])
     
     # Print output shapes
-    for var in ['y', 'x', 'pair', 'sen_len', 'doc_lens', 'related_dis1', 'related_dis2']:
+    for var in ['y', 'x', 'pair', 'sen_lens', 'doc_lens', 'related_dis1', 'related_dis2']:
         print('{}.shape {}'.format( var, eval(var).shape ))
     print('(y-negative, y-positive): {}'.format(y_pair.sum(axis=0)))
     print('load data done!\n')
