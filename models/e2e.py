@@ -2,8 +2,8 @@ import torch
 import torch.nn as nn
 from torch.nn import functional as F
 
-from .attention import Attention
-from .utils import create_pairs
+from models.components import Attention
+from ..e2e.utils import create_pairs
 
 class E2E(nn.Module):
     def __init__(self, embedding_dim, embedding_dim_pos, sen_len, doc_len, keep_prob1, keep_prob2, \
@@ -35,7 +35,7 @@ class E2E(nn.Module):
         x = x.reshape(-1, self.sen_len, self.embedding_dim)
         x = self.dropout1(x)
         # x is of shape (batch_size * max_doc_len, max_sen_len, embedding_dim)
-        x, hidden_states = self.word_bilstm(x.float())
+        x, _ = self.word_bilstm(x.float())
         # x is of shape (batch_size * max_doc_len, max_sen_len, 2 * n_hidden)
         s = self.attention(x).reshape(-1, self.doc_len, 2 * self.n_hidden)
         # s is of shape (batch_size, max_doc_len, 2 * n_hidden)
