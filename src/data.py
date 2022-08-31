@@ -76,7 +76,9 @@ def build_vocabulary(train_file_path, pad_token='PAD', oov_token='OOV'):
     Arguments:
         train_file_path (str): path to txt file where each line is comma delimited and last element of each line is 
                                a tokenized sentence where tokens are separated by whitespace
-                               
+         pad_token (str): Padding token
+        oov_token (str): Token for out of vocabulary elements
+
     Returns:
         words (list): list of unique tokens in dataset
         word_idx (dict): dictionary mapping unqiue tokens to id
@@ -144,9 +146,11 @@ def load_w2v(embedding_path, vocabulary):
             # Randomly initialize
             vec = list(np.random.rand(embedding_dim) / 5. - 0.1)
         embedding.append(vec)
+
+        ### add a noisy embedding in the end for out of vocabulary words
+        embedding.extend([list(np.random.rand(embedding_dim) / 5. - 0.1)])
+
     embedding = np.array(embedding)
-    ### add a noisy embedding in the end for out of vocabulary words
-    # embedding.extend([list(np.random.rand(embedding_dim) / 5. - 0.1)])
     
     # Prints
     print('w2v_file: {}\nall_words: {} hit_words: {}'.format(embedding_path, len(vocabulary), hit))

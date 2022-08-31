@@ -1,22 +1,26 @@
 import numpy as np
 
-import numpy as np
-
 def get_pair_features_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV'):
     """
     Get positive and negative samples and features to train pair extraction model for the Paper:
     https://aclanthology.org/P19-1096.pdf
+
     Arguments:
         docs (list[dict]):
             list of dictionaries where each element of the list corresponds to one document
+
         word2id (dict):
             dictionary mapping words to indexes
+
         max_sen_len (int):
             maximum number of tokens in each sentence to consider, longer sentences are truncated
+
         max_doc_len (int):
             maximum number of sentences in each documents to consider, longer documents are truncated
+
         oov_token (str):
             string representation of 'out of vocabulary' token for words which do not have pre-trained embedding vector
+
     Returns:
         pair_ids (list[int]):
             list of automatically generated pair ids
@@ -24,9 +28,11 @@ def get_pair_features_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
         y_pair (numpy.ndarray):
             Array of shape (len(pair_ids), 2) 
             Specifies whether given sentence pair has a emotion-cause relationship
+
         x_pair (numpy.ndarray):
             Array of shape (len(pair_ids), 2, max_sen_len)
             Stores the feature vector of each pair of sentences
+
         sen_lens (numpy.ndarray):
             Array of shape (len(pair_ids), 2)
             Stores sentence length of each pair of sentences
@@ -34,6 +40,7 @@ def get_pair_features_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
         distance (numpy.ndarray):
             Array of shape (len(pair_ids)) 
             Stores distance between sentence indexes in the pair plus 100
+
     """
 
     # Output containers
