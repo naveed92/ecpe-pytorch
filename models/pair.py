@@ -40,5 +40,5 @@ class EcpePairClassifier(nn.Module):
     
     def predict(self, x, sent_lens, dists):
         h_out = self.forward(x, sent_lens, dists)
-        pred = torch.argmax(h_out, dim=2)
+        pred = torch.argmax(h_out, dim=1)
         return pred

@@ -44,7 +44,7 @@ def get_pair_features_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
     """
 
     # Output containers
-    pair_ids, y_pair, x_pair, sen_lens, distance = [], [], [], [], []
+    pair_ids, y_pair, x_pair, sen_lens, distance, pair_id_all = [], [], [], [], [], []
     
     # Iterate over documents
     for doc in docs:
@@ -54,7 +54,7 @@ def get_pair_features_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
         pairs = doc['pairs']
 
         # Generate unique id for all pairs
-        pair_id_all = [doc_id*10000+p[0]*100+p[1] for p in pairs]
+        pair_id_all.extend([doc_id*10000+p[0]*100+p[1] for p in pairs])
         
         # Get indexes of emotion and cause sentences
         emotion_list, cause_list = zip(*doc['pairs'])
@@ -111,16 +111,16 @@ def get_pair_features_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
                 distance.append(j-i+100)
 
     # Cast to numpy array
-    y_pair, x_pair, sen_lens, distance = map(np.array, [y_pair, x_pair, sen_lens, distance])
+    y_pair, x_pair, sen_lens, distance, pair_id_all = map(np.array, [y_pair, x_pair, sen_lens, distance, pair_id_all])
 
     # Print output shapes
-    for var in ['y_pair', 'x_pair', 'sen_lens', 'distance']:
+    for var in ['y_pair', 'x_pair', 'sen_lens', 'distance', 'pair_id_all']:
         print('{}.shape {}'.format( var, eval(var).shape ))
     print('(y-negative, y-positive): {}'.format(y_pair.sum(axis=0)))
     print('load data done!\n')
     
     # Output
-    return pair_ids, y_pair, x_pair, sen_lens, distance
+    return pair_ids, y_pair, x_pair, sen_lens, distance, pair_id_all
 
 def get_pair_features_dqan(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV'):
     """
@@ -165,7 +165,7 @@ def get_pair_features_dqan(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
     """
 
     # Output containers
-    pair_ids, y_pair, x_pair, sen_lens, pair_idx, doc_lens, related_dis1, related_dis2 = [], [], [], [], [], [], [], []
+    pair_ids, y_pair, x_pair, sen_lens, pair_idx, doc_lens, related_dis1, related_dis2, pair_id_all = [], [], [], [], [], [], [], [], []
     
     # Iterate over documents
     for doc in docs:
@@ -178,7 +178,7 @@ def get_pair_features_dqan(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
         doc_len = min(len(doc['sentences']), max_doc_len)
 
         # Generate unique id for all pairs
-        pair_id_all = [doc_id*10000+p[0]*100+p[1] for p in pairs]
+        pair_id_all.extend([doc_id*10000+p[0]*100+p[1] for p in pairs])
         
         # Get indexes of emotion and cause sentences
         emotion_list, cause_list = zip(*doc['pairs'])
@@ -250,14 +250,14 @@ def get_pair_features_dqan(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
                 related_dis2.append(dist_2)
 
      # Cast to numpy array
-    y_pair, x_pair, pair_idx, sen_lens, doc_lens, related_dis1, related_dis2 = map(np.array, [y_pair, x_pair, pair_idx, sen_lens, doc_lens, related_dis1, related_dis2])
+    y_pair, x_pair, pair_idx, sen_lens, doc_lens, related_dis1, related_dis2, pair_id_all = map(np.array, [y_pair, x_pair, pair_idx, sen_lens, doc_lens, related_dis1, related_dis2, pair_id_all])
     
     # Print output shapes
-    for var in ['y_pair', 'x_pair', 'pair_idx', 'sen_lens', 'doc_lens', 'related_dis1', 'related_dis2']:
+    for var in ['y_pair', 'x_pair', 'pair_idx', 'sen_lens', 'doc_lens', 'related_dis1', 'related_dis2', 'pair_id_all']:
         print('{}.shape {}'.format( var, eval(var).shape ))
     print('(y-negative, y-positive): {}'.format(y_pair.sum(axis=0)))
     print('load data done!\n')
-    return pair_ids, y_pair, x_pair, pair_idx, sen_lens, doc_lens, related_dis1, related_dis2
+    return pair_ids, y_pair, x_pair, pair_idx, sen_lens, doc_lens, related_dis1, related_dis2, pair_id_all
 
 def get_pair_features_e2e(docs, max_doc_len=30):
     """
@@ -282,7 +282,7 @@ def get_pair_features_e2e(docs, max_doc_len=30):
 
     """
     
-    y_pair, distance = [], []
+    y_pair, distance, pair_id_all = [], [], []
     
     for doc in docs:
         
@@ -293,7 +293,7 @@ def get_pair_features_e2e(docs, max_doc_len=30):
         doc_len = min(len(doc['sentences']), max_doc_len)
 
         # Generate unique id for all pairs
-        pair_id_all = [doc_id*10000+p[0]*100+p[1] for p in pairs]
+        pair_id_all.extend([doc_id*10000+p[0]*100+p[1] for p in pairs])
         
         # Data containers
         y_pair_tmp = np.zeros(shape=(max_doc_len * max_doc_len, 2))
@@ -313,10 +313,10 @@ def get_pair_features_e2e(docs, max_doc_len=30):
         y_pair.append(y_pair_tmp)
         distance.append(distance_tmp)
 
-    y_pair, distance = map(np.array, [y_pair, distance])
+    y_pair, distance, pair_id_all = map(np.array, [y_pair, distance, pair_id_all])
 
-    for var in ['y_pair', 'distance']:
+    for var in ['y_pair', 'distance', 'pair_id_all']:
         print('{}.shape {}'.format( var, eval(var).shape ))
         
-    return y_pair, distance
+    return y_pair, distance, pair_id_all
 
