@@ -33,10 +33,6 @@ class DqanPairClassifier(nn.Module):
         # sentence level fcn
         fcn_sent = nn.Linear(embed_dim, n_hidden, bias=True, )
 
-        # For now using same pos embedding functon for both dis
-        dis1 = pos_embedding(related_dis_1)
-        dis2 = pos_embedding(related_dis_2)
-
         # multi head attention layer
         mha_layer = nn.MultiheadAttention(embed_dim=d_model, num_heads=n_head, batch_first=True)
 
@@ -52,7 +48,12 @@ class DqanPairClassifier(nn.Module):
         
         """
         
-    def forward(self, x, sent_lens, dists):
+    def forward(self, x, sent_lens, doc_lens, pair, dis1, dis2):
+        
+        # For now using same pos embedding functon for both dis
+        dis1 = pos_embedding(related_dis_1)
+        dis2 = pos_embedding(related_dis_2)
+        
         ### Inputs: x, doc_lens, sent_lens, pair###
 
         ### Prep, Embed, Sent Encoding ###
@@ -147,7 +148,7 @@ class DqanPairClassifier(nn.Module):
 
         return pred_prob
     
-    def loss(self, x, sent_lens, dists, y):
+    def loss(self, x, sent_lens, doc_lens, pair, dis1, dis2, y_pair):
         h_out = self.forward(x, sent_lens, dists)
         h_softmax = F.softmax(h_out, dim=1)
         
@@ -157,7 +158,7 @@ class DqanPairClassifier(nn.Module):
         loss = F.binary_cross_entropy(h_softmax.float(), y.float(), reduction='mean')
         return loss
     
-    def predict(self, x):
+    def predict(self, x, sent_lens, doc_lens, pair, dis1, dis2):
         h_out = self.forward(x, sent_lens, dists)
         pred = torch.argmax(h_out, dim=-1)
         return pred
