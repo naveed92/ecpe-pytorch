@@ -1,10 +1,8 @@
 import torch
-from utils import getmask
 
-############################################ LOSS FUNCTION ###################################################
 class ce_loss_aux(torch.nn.Module):
     def __init__(self):
-        super(ce_loss_aux, self).__init__()
+        super().__init__()
 
     def forward(self, y_true, y_pred, doc_len, diminish_factor=1.0):
         '''
@@ -27,7 +25,7 @@ class ce_loss_aux(torch.nn.Module):
 
 class ce_loss_pair(torch.nn.Module):
     def __init__(self, diminish_factor):
-        super(ce_loss_pair, self).__init__()
+        super().__init__()
         self.diminish_factor = diminish_factor
 
     def forward(self, y_true, y_pred, doc_len):

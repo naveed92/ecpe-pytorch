@@ -37,3 +37,16 @@ def load_json(path):
         data = json.load(f)
     print("Loaded json from path: " + str(path))
     return data
+
+def getmask(y, doc_len):
+    """
+    input(s) shape: [max_doc_len * max_doc_len, 2], doc_len
+    output shape: [doc_len * doc_len, 2]
+    """
+    i = 0; j = 0
+    max_doc_len = int(np.sqrt(y.shape[0]))
+    y_mask = torch.zeros(doc_len * doc_len, 2)
+    while j < doc_len**2:
+        y_mask[j : j+doc_len] = y[i : i+doc_len]
+        j += doc_len; i += max_doc_len
+    return y_mask
