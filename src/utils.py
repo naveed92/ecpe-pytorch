@@ -38,6 +38,8 @@ def load_json(path):
     print("Loaded json from path: " + str(path))
     return data
 
+import numpy as np
+
 def getmask(y, doc_len):
     """
     input(s) shape: [max_doc_len * max_doc_len, 2], doc_len

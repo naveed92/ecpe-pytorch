@@ -1,4 +1,5 @@
 import torch
+from src.utils import getmask
 
 class ce_loss_aux(torch.nn.Module):
     def __init__(self):
@@ -9,7 +10,8 @@ class ce_loss_aux(torch.nn.Module):
         input(s) shape: [batch_size, doc_len, 2]
         output shape: []
         '''
-        y_true = y_true.to('cpu'); y_pred = y_pred.to('cpu')
+        y_true = y_true.to('cpu')
+        y_pred = y_pred.to('cpu')
         loss = torch.autograd.Variable(torch.zeros([], dtype=torch.double))
         for i in range(len(doc_len)):
             y_true_masked = y_true[i, :doc_len[i]]; y_pred_masked = y_pred[i, :doc_len[i]].double()
@@ -33,7 +35,8 @@ class ce_loss_pair(torch.nn.Module):
         input(s) shape: [batch_size, doc_len, 2]
         output shape: []
         '''
-        y_true = y_true.to('cpu'); y_pred = y_pred.to('cpu')
+        y_true = y_true.to('cpu')
+        y_pred = y_pred.to('cpu')
         loss = torch.autograd.Variable(torch.zeros([], dtype=torch.double))
         for i in range(len(doc_len)):
             y_true_masked = getmask(y_true[i].clone(), doc_len[i])

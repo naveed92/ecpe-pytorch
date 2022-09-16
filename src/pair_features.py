@@ -314,6 +314,8 @@ def get_pair_features_e2e(docs, max_doc_len=30):
         distance.append(distance_tmp)
 
     y_pair, distance, pair_id_all = map(np.array, [y_pair, distance, pair_id_all])
+    
+    distance = distance.astype(int)
 
     for var in ['y_pair', 'distance', 'pair_id_all']:
         print('{}.shape {}'.format( var, eval(var).shape ))
