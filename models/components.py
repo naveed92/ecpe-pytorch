@@ -14,31 +14,23 @@ from src.utils import lengths_to_mask
 # TODO: Modularize lstm layer
 # TODO: Move embedding to after reshape
 
+"""
 class Attention(nn.Module):
-    """Attention module from https://github.com/Aaditya-Singh/E2E-ECPE"""
+    # Attention module from https://github.com/Aaditya-Singh/E2E-ECPE
     def __init__(self, n_hidden, sen_len):
-        super(Attention, self).__init__()
+        super().__init__()
         self.n_hidden = n_hidden
         self.sen_len = sen_len
         self.linear1 = nn.Linear(n_hidden*2, n_hidden*2)
         self.linear2 = nn.Linear(n_hidden*2, 1)
 
     def forward(self, x):
-        '''
-        input shape: [batch_size * doc_len, sen_len, 2 * n_hidden]
-        output shape: [batch_size * doc_len, 2 * n_hidden]
-        '''
-        x_tmp = x.reshape(-1, self.n_hidden*2)
-        # x_tmp is of shape (batch_size * doc_len * sen_len, 2 * n_hidden)
-        u = torch.tanh(self.linear1(x_tmp))
-        # u is of shape (batch_size * doc_len * sen_len, 2 * n_hidden)
-        alpha = self.linear2(u)
-        # alpha is of shape (batch_size * doc_len * sen_len, 1)
-        alpha = F.softmax(alpha.reshape(-1, 1, self.sen_len), dim = -1)
-        # alpha is of shape (batch_size * doc_len, 1, sen_len)
-        x = torch.matmul(alpha, x).reshape(-1, self.n_hidden*2)
-        # x is of shape (batch_size * doc_len, 2 * n_hidden)
-        return x
+        
+        # input shape: [batch_size * doc_len, sen_len, 2 * n_hidden]
+        # output shape: [batch_size * doc_len, 2 * n_hidden]
+        
+        pass
+"""
 
 class LstmSentEncoder(nn.Module):
     
@@ -55,7 +47,7 @@ class LstmSentEncoder(nn.Module):
         
         # Attention layers
         self.word_att_1 = nn.Linear(self.n_hidden, self.n_hidden, bias=True)
-        self.word_att_2 = nn.Linear(self.n_hidden, 1, bias=False)
+        self.word_att_2 = nn.Linear(self.n_hidden, 1, bias=False) # Or bias = True
 
         # LSTM Layers
         self.lstm_sent = nn.LSTM(embed_dim, s_lstm_dim, bidirectional=True, batch_first=True)
@@ -113,6 +105,7 @@ class LstmSentEncoder(nn.Module):
         # Compute word level attention weights via masked softmax
         
         alpha = self.word_att_2(self.word_att_1(h_sent_stacked)) # (batch_size * max_doc_len * max_sent_len, 1)
+        # OR alpha = self.word_att_2(torch.tanh(self.word_att_1(h_sent_stacked)))
         
         alpha_squeezed = alpha.squeeze() # (batch_size * max_doc_len * sent_lens.max())
         
@@ -152,7 +145,7 @@ class LstmDocEncoder(nn.Module):
         # Pred layer
         self.pred_layer = nn.Linear(2 * d_lstm_dim, n_class)
     
-    def forward(self, x, doc_lens, max_doc_len):
+    def forward(self, x, doc_lens, max_doc_len, output_hidden=False):
 
         """Dialog level lstm"""
         # Concat preds here for interactive model
@@ -166,6 +159,10 @@ class LstmDocEncoder(nn.Module):
         """Pred Layer"""
         h_doc_dropout = F.dropout(h_doc, p=self.p_dropout)
         h_out = self.pred_layer(h_doc_dropout) # (batch_size, max_doc_len, n_classes)
-
-        return h_out
+        
+        if output_hidden:
+            return h_doc, h_out
+        else:
+            return h_out
+    
 
