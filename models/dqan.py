@@ -3,7 +3,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from src.data import gen_pos_embedding
-from models.components import LstmSentEncoder
+
+from src.utils import lengths_to_mask
 
 # TODO: Build loss
 # TODO: Test on real data
@@ -12,47 +13,42 @@ from models.components import LstmSentEncoder
 
 class DqanPairClassifier(nn.Module):
     
-    def __init__(self, emb_matrix, s_lstm_dim=32, embedding_dim_pos=50, p_dropout=0.2):
+    def __init__(self, emb_matrix, n_hidden=32, n_head=4, embedding_dim_pos=50, keep_prob_1=0.5, keep_prob_2=0.8):
         super().__init__()
         self.n_class = 2
-        self.s_lstm_dim = s_lstm_dim
+        self.n_hidden = n_hidden
         self.embedding_dim_pos = embedding_dim_pos
-        self.p_dropout = p_dropout
+        self.keep_prob_1 = keep_prob_1
+        self.keep_prob_2 = keep_prob_2
+        
+        _, embed_dim = emb_matrix.shape
+        
+        # Embedding Layer
+        self.word_embedding = nn.Embedding.from_pretrained(torch.FloatTensor(emb_matrix), freeze=False)
+        
         pos_matrix = gen_pos_embedding(dim=embedding_dim_pos)
         self.pos_embedding = nn.Embedding.from_pretrained(torch.FloatTensor(pos_matrix), freeze=False)
-        self.sent_encoder = LstmSentEncoder(emb_matrix, s_lstm_dim, p_dropout)
-        self.pred_layer = nn.Linear(4 * s_lstm_dim + embedding_dim_pos, self.n_class)
-        
-        """
-        # Model
-
-        # Word and pos embedding
-        word_embedding = nn.Embedding(num_embeddings=n_vocab, embedding_dim=embed_dim)
-        pos_embedding = nn.Embedding(num_embeddings=50, embedding_dim=pos_embed_dim)
-
-        # sentence level fcn
-        fcn_sent = nn.Linear(embed_dim, n_hidden, bias=True, )
-
+                
+        self.fcn_sent = nn.Linear(embed_dim, n_hidden, bias=True, )
+            
         # multi head attention layer
-        mha_layer = nn.MultiheadAttention(embed_dim=d_model, num_heads=n_head, batch_first=True)
+        self.mha_layer = nn.MultiheadAttention(embed_dim=n_hidden, num_heads=n_head, batch_first=True)
 
         # Attention weightes
-        word_att_1 = nn.Linear(n_hidden, n_hidden, bias=True)
-        word_att_2 = nn.Linear(n_hidden, 1, bias=False)
+        self.word_att_1 = nn.Linear(n_hidden, n_hidden, bias=True)
+        self.word_att_2 = nn.Linear(n_hidden, 1, bias=False)
 
         # Batch norm layer
-        batch_norm = nn.BatchNorm1d(d_model)
+        self.batch_norm = nn.BatchNorm1d(n_hidden)
 
         # out fcn
-        out_layer = nn.Linear(2*d_model, n_class, bias=True)
-        
-        """
+        self.out_layer = nn.Linear(2 * n_hidden, self.n_class, bias=True)
         
     def forward(self, x, sent_lens, doc_lens, pair, dis1, dis2):
         
         # For now using same pos embedding functon for both dis
-        dis1 = pos_embedding(related_dis_1)
-        dis2 = pos_embedding(related_dis_2)
+        dis1_embed = self.pos_embedding(dis1)
+        dis2_embed = self.pos_embedding(dis2)
         
         ### Inputs: x, doc_lens, sent_lens, pair###
 
@@ -74,19 +70,19 @@ class DqanPairClassifier(nn.Module):
         sent_lens_stacked[sent_lens_stacked == 0] = 1
 
         # Get embedding for the sequences
-        x_embed = word_embedding(x_stacked)  # (batch_size * max_dialog_len, max_sentence_len, embed_size)
+        x_embed = self.word_embedding(x_stacked)  # (batch_size * max_dialog_len, max_sentence_len, embed_size)
 
         # apply dropout
-        x_dropout_sent = F.dropout(x_embed, p=keep_prob_1)
+        x_dropout_sent = F.dropout(x_embed, p=self.keep_prob_1)
 
         # Sentence level fcn
-        h_sent = fcn_sent(x_dropout_sent)
+        h_sent = self.fcn_sent(x_dropout_sent)
 
         ### Attention layer ###
 
         # Stack all words over all sentences in batch
-        h_sent_stacked = h_sent.reshape(-1, n_hidden)
-        alpha = word_att_2(word_att_1(h_sent_stacked))
+        h_sent_stacked = h_sent.reshape(-1, self.n_hidden)
+        alpha = self.word_att_2(self.word_att_1(h_sent_stacked))
         alpha_reshaped = alpha.reshape(-1, max_sent_len)
 
         # Masked softmax to get attention weights
@@ -103,10 +99,10 @@ class DqanPairClassifier(nn.Module):
         # sentence in the batch
         h_att = torch.matmul(word_att_weights, h_sent).squeeze() # (batch_size * max_doc_len, n_hidden)
 
-        h_att_reshaped = h_att.reshape(-1, max_doc_len, n_hidden) # (batch_size, max_doc_len, n_hidden)
+        h_att_reshaped = h_att.reshape(-1, max_doc_len, self.n_hidden) # (batch_size, max_doc_len, n_hidden)
 
         # Concat both distances with encoding over last dim
-        h_concat = torch.concat((h_att_reshaped, dis1, dis2), axis=-1)
+        h_concat = torch.concat((h_att_reshaped, dis1_embed, dis2_embed), axis=-1)
 
         ### Multi head attention ###
 
@@ -130,26 +126,26 @@ class DqanPairClassifier(nn.Module):
         emotion_clause = h_concat[list(emotion_indices.T)] # Same effect as tensorflow gather_nd, we index into h_concat via indices
         cause_clause = h_concat[list(cause_indices.T)] # Same effect as tensorflow gather_nd, we index into h_concat via indices # (batch_size, d_model)
 
-        emotion_clause_reshaped = emotion_clause.reshape(-1, 1, d_model) # (batch_size, 1, d_model)
-        cause_clause_reshaped = cause_clause.reshape(-1, 1, d_model) # (batch_size, 1, d_model)
+        emotion_clause_reshaped = emotion_clause.reshape(-1, 1, self.n_hidden) # (batch_size, 1, d_model)
+        cause_clause_reshaped = cause_clause.reshape(-1, 1, self.n_hidden) # (batch_size, 1, d_model)
 
         # Apply mha layer
-        emotion_output, emotion_weight = mha_layer(query=emotion_clause_reshaped, key=h_concat, value=h_concat, key_padding_mask=doc_mask) # (batch_size, 1, d_model)
-        cause_output, cause_weight = mha_layer(query=cause_clause_reshaped, key=h_concat, value=h_concat, key_padding_mask=doc_mask) # (batch_size, 1, d_model)
+        emotion_output, emotion_weight = self.mha_layer(query=emotion_clause_reshaped, key=h_concat, value=h_concat, key_padding_mask=doc_mask) # (batch_size, 1, d_model)
+        cause_output, cause_weight = self.mha_layer(query=cause_clause_reshaped, key=h_concat, value=h_concat, key_padding_mask=doc_mask) # (batch_size, 1, d_model)
 
         # Batch normalization
-        emotion_output = batch_norm(emotion_output.squeeze()) # (batch_size, d_model)
-        cause_output = batch_norm(cause_output.squeeze()) # (batch_size, d_model)
+        emotion_output = self.batch_norm(emotion_output.squeeze()) # (batch_size, d_model)
+        cause_output = self.batch_norm(cause_output.squeeze()) # (batch_size, d_model)
 
         ### Final Layer ###
         output_concat = torch.concat((emotion_output, cause_output), axis=-1) # (batch_size, 2*d_model)
-        output_dropout = F.dropout(output_concat, p=keep_prob_2)
-        pred_prob = out_layer(output_dropout)
+        output_dropout = F.dropout(output_concat, p=self.keep_prob_2)
+        pred_prob = self.out_layer(output_dropout)
 
         return pred_prob
     
     def loss(self, x, sent_lens, doc_lens, pair, dis1, dis2, y_pair):
-        h_out = self.forward(x, sent_lens, dists)
+        h_out = self.forward(x, sent_lens, doc_lens, pair, dis1, dis2)
         h_softmax = F.softmax(h_out, dim=1)
         
         # Softmax
@@ -159,6 +155,6 @@ class DqanPairClassifier(nn.Module):
         return loss
     
     def predict(self, x, sent_lens, doc_lens, pair, dis1, dis2):
-        h_out = self.forward(x, sent_lens, dists)
+        h_out = self.forward(x, sent_lens, doc_lens, pair, dis1, dis2)
         pred = torch.argmax(h_out, dim=-1)
         return pred
