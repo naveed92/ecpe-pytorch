@@ -56,9 +56,12 @@ def load_data(input_path):
             sent = {}
             sent['sent_id'] = sent_id
             sent['tokens'] = tokens
-            sent['emotion'] = emotion
-            sent['phrase'] = phrase
+            sent['emotion'] = emotion.strip()
+            sent['phrase'] = phrase.strip()
             sents.append(sent)
+            
+        if len(pairs) == 1 and type(pairs[0]) == list:
+            pairs = pairs[0]
 
         # Append document data to output
         doc['doc_id'] = doc_id
