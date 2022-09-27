@@ -1,6 +1,6 @@
 import numpy as np
 
-def get_pair_features_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV'):
+def get_pair_features_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV', test=False):
     """
     Get positive and negative samples and features to train pair extraction model for the Paper:
     https://aclanthology.org/P19-1096.pdf
@@ -57,8 +57,13 @@ def get_pair_features_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
         pair_id_all.extend([doc_id*10000+p[0]*100+p[1] for p in pairs])
         
         # Get indexes of emotion and cause sentences
-        emotion_list, cause_list = zip(*doc['pairs'])
-        emotion_list, cause_list = list(set(emotion_list)), list(set(cause_list))
+        if test:
+            emotion_list = tuple([int(sent['sent_id']) for sent in doc['sentences'] if sent['emotion'] not in ['null', '0']])
+            cause_list = tuple([int(sent['sent_id']) for sent in doc['sentences'] if sent['phrase'] not in ['null', '0']])
+        else:
+            emotion_list, cause_list = zip(*doc['pairs'])
+            emotion_list, cause_list = list(set(emotion_list)), list(set(cause_list))
+        
         emotion_list = [emotion for emotion in emotion_list if emotion <= max_doc_len]
         cause_list = [cause for cause in cause_list if cause <= max_doc_len]
 
@@ -122,7 +127,7 @@ def get_pair_features_ecpe(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
     # Output
     return pair_ids, y_pair, x_pair, sen_lens, distance, pair_id_all
 
-def get_pair_features_dqan(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV'):
+def get_pair_features_dqan(docs, word2id, max_doc_len=30, max_sen_len=45, oov_token='OOV', test=False):
     """
     Get positive and negative samples and features to train pair extraction model for the Paper:
     https://arxiv.org/pdf/2104.07221.pdf
@@ -181,8 +186,14 @@ def get_pair_features_dqan(docs, word2id, max_doc_len=30, max_sen_len=45, oov_to
         pair_id_all.extend([doc_id*10000+p[0]*100+p[1] for p in pairs])
         
         # Get indexes of emotion and cause sentences
-        emotion_list, cause_list = zip(*doc['pairs'])
-        emotion_list, cause_list = list(set(emotion_list)), list(set(cause_list))
+        
+        if test:
+            emotion_list = tuple([int(sent['sent_id']) for sent in doc['sentences'] if sent['emotion'] not in ['null', '0']])
+            cause_list = tuple([int(sent['sent_id']) for sent in doc['sentences'] if sent['phrase'] not in ['null', '0']])
+        else:
+            emotion_list, cause_list = zip(*doc['pairs'])
+            emotion_list, cause_list = list(set(emotion_list)), list(set(cause_list))
+            
         emotion_list = [emotion for emotion in emotion_list if emotion <= max_doc_len]
         cause_list = [cause for cause in cause_list if cause <= max_doc_len]
 
