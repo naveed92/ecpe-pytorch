@@ -35,11 +35,9 @@ class HBiLstmClassifier(nn.Module):
 
         return h_out
         
-    def loss(self, x, sent_lens, doc_lens, y):
+    def loss(self, h_out, sent_lens, doc_lens, y):
 
         max_doc_len = sent_lens.shape[-1]
-        
-        h_out = self.forward(x, sent_lens, doc_lens)
         
         h_softmax = F.softmax(h_out, dim=2)
         
@@ -51,10 +49,6 @@ class HBiLstmClassifier(nn.Module):
         
         return loss
     
-    def predict(self, x, sent_lens, doc_lens):
-        
-        h_out = self.forward(x, sent_lens, doc_lens)
-        pred = torch.argmax(h_out, dim=2)
-        return pred
-
+    def predict(self, h_out):
+        return torch.argmax(h_out, dim=2)
 
