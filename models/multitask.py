@@ -15,14 +15,12 @@ class MultitaskClassifier(nn.Module):
         self.w_first = w_first
         self.w_second = w_second
 
-    def loss(self, x, sent_lens, doc_lens, y_first, y_second):
+    def loss(self, h_first, h_second, sent_lens, doc_lens, y_first, y_second):
 
         max_doc_len = sent_lens.shape[-1]
 
         doc_mask = lengths_to_mask(doc_lens, max_len=max_doc_len)
         weights = doc_mask.float().unsqueeze(2).repeat((1,1, self.n_class))
-
-        h_first, h_second = self.forward(x, sent_lens, doc_lens)
 
         h_first_s = F.softmax(h_first, dim=2)
         h_second_s = F.softmax(h_second, dim=2)
@@ -35,8 +33,7 @@ class MultitaskClassifier(nn.Module):
         
         return loss
     
-    def predict(self, x, sent_lens, doc_lens):
-        h_first, h_second = self.forward(x, sent_lens, doc_lens)
+    def predict(self, h_first, h_second):
         pred_first = torch.argmax(h_first, dim=2)
         pred_second = torch.argmax(h_second, dim=2)
         return pred_first, pred_second
