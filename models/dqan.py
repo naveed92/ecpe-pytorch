@@ -143,17 +143,10 @@ class DqanPairClassifier(nn.Module):
 
         return pred_prob
     
-    def loss(self, x, sent_lens, doc_lens, pair, dis1, dis2, y_pair):
-        h_out = self.forward(x, sent_lens, doc_lens, pair, dis1, dis2)
+    def loss(self, h_out, y_pair):
         h_softmax = F.softmax(h_out, dim=1)
-        
-        # Softmax
-        # pred = F.softmax(pred_prob, dim=-1)
-        
         loss = F.binary_cross_entropy(h_softmax.float(), y_pair.float(), reduction='mean')
         return loss
     
-    def predict(self, x, sent_lens, doc_lens, pair, dis1, dis2):
-        h_out = self.forward(x, sent_lens, doc_lens, pair, dis1, dis2)
-        pred = torch.argmax(h_out, dim=-1)
-        return pred
+    def predict(self, h_out):
+        return torch.argmax(h_out, dim=-1)

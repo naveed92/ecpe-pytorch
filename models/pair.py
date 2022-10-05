@@ -32,13 +32,11 @@ class EcpePairClassifier(nn.Module):
         h_out = self.pred_layer(h_dropout) # (batch_size, 2)
         return h_out
     
-    def loss(self, x, sent_lens, dists, y):
-        h_out = self.forward(x, sent_lens, dists)
+    def loss(self, h_out, y):
         h_softmax = F.softmax(h_out, dim=1)
         loss = F.binary_cross_entropy(h_softmax.float(), y.float(), reduction='mean')
         return loss
     
-    def predict(self, x, sent_lens, dists):
-        h_out = self.forward(x, sent_lens, dists)
-        pred = torch.argmax(h_out, dim=1)
-        return pred
+    def predict(self, h_out, sent_lens, dists):
+        return torch.argmax(h_out, dim=1)
+        
