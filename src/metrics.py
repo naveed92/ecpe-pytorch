@@ -54,24 +54,7 @@ def pair_evaluation(y_true, y_pred, n):
     
     return p, r, f1, o_p, o_r, o_f1, keep_rate
 
-### For E2E model ###
-def classification_metrics(y_true, y_pred, doc_len):
-    # Replace by compute_metrics
-    
-    # Convert one hot indices to labels
-    _, true_indices = torch.max(true_y, 2)
-    _, pred_indices = torch.max(pred_y, 2)
-    
-    # Mask
-    true_indices_masked = []; pred_indices_masked = []
-    for i in range(len(doc_len)):
-        true_indices_masked.extend(true_indices[i, :doc_len[i]])
-        pred_indices_masked.extend(pred_indices[i, :doc_len[i]])
-        
-    # Evaluate
-    acc, p, r, f1 = compute_metrics(true_indices_masked, pred_indices_masked)
-    
-    return acc, p, r, f1
+# For E2E Model
     
 from src.utils import getmask
     
@@ -80,10 +63,10 @@ def pair_metrics(y_true, y_pred, doc_len):
     # Mask
     true_indices_masked_list = []; pred_indices_masked_list = []
     for i in range(len(doc_len)):
-        true_y_masked = getmask(true_y[i].clone(), doc_len[i])
-        pred_y_masked = getmask(pred_y[i].clone(), doc_len[i])
-        _, true_indices_masked = torch.max(true_y_masked, 1)
-        _, pred_indices_masked = torch.max(pred_y_masked, 1)
+        y_true_masked = getmask(y_true[i].clone(), doc_len[i])
+        y_pred_masked = getmask(y_pred[i].clone(), doc_len[i])
+        _, true_indices_masked = torch.max(y_true_masked, 1)
+        _, pred_indices_masked = torch.max(y_pred_masked, 1)
         true_indices_masked_list.extend(true_indices_masked)
         pred_indices_masked_list.extend(pred_indices_masked)
         
