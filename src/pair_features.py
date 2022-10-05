@@ -332,4 +332,3 @@ def get_pair_features_e2e(docs, max_doc_len=30):
         print('{}.shape {}'.format( var, eval(var).shape ))
         
     return y_pair, distance, pair_id_all
-

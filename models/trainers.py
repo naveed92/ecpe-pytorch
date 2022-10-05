@@ -2,7 +2,7 @@ import time
 import torch
 import numpy as np
 
-from src.metrics import compute_metrics
+from src.metrics import compute_metrics, pair_evaluation
 
 class BaseTrainer():
     
@@ -70,7 +70,7 @@ class BaseTrainer():
 
         # Compute test metrics
         targets = torch.argmax(y_true, dim=2)
-        acc, p, r, f1 = compute_metrics(y_pred.cpu(), targets.cpu(), doc_lens.cpu())
+        acc, p, r, f1 = compute_metrics(y_pred, targets, doc_len=doc_lens, mask=True)
         result = [acc, p, r, f1]
 
         return loss, y_pred, result
@@ -151,16 +151,6 @@ class BaseTrainer():
         print(f'Best Epoch {self.best_epoch}')
 
         return self.best_result, self.tr_pred_best, self.te_pred_best
-        
-### Initialize fold-wide metrics lists
-# acc_second_list, p_second_list, r_second_list, f1_second_list = [], [], [], []
-# acc_pos_list, p_pos_list, r_pos_list, f1_pos_list = [], [], [], []
-
-### Iterate over each cross validation fold
-# for fold in range(1,n_folds+1):
-
-from src.metrics import compute_metrics
-import time
 
 class MultiTaskTrainer():
     
@@ -269,8 +259,8 @@ class MultiTaskTrainer():
         # Compute test metrics
         first_targets = torch.argmax(y_first_true, dim=2)
         second_targets = torch.argmax(y_second_true, dim=2)
-        result_first = compute_metrics(y_first_pred.cpu(), first_targets.cpu(), doc_lens.cpu())
-        result_second = compute_metrics(y_second_pred.cpu(), second_targets.cpu(), doc_lens.cpu())
+        result_first = compute_metrics(y_first_pred, first_targets, doc_len=doc_lens, mask=True)
+        result_second = compute_metrics(y_second_pred, second_targets, doc_len=doc_lens, mask=True)
 
         return loss, y_first_pred, y_second_pred, result_first, result_second
     
@@ -342,4 +332,154 @@ class MultiTaskTrainer():
         print(f'Best Epoch {self.best_epoch}')
         
         return self.best_result_avg_first, self.best_result_avg_second, self.tr_pred_first_best, self.tr_pred_second_best, self.te_pred_first_best, self.te_pred_second_best
+
+class PairTrainer():
     
+    def __init__(self, model, criterion, optimizer, device):
+        
+        self.model = model
+        self.criterion = criterion
+        self.optimizer = optimizer
+        self.device = device
+        
+    def train_step(self, loader):
+        
+        # Training loop over minibatch
+        losses = []
+        total_samples = 0
+        
+        for j, batch in enumerate(loader):
+            self.model.train()
+            batch = [x.to(self.device) for x in batch]
+            
+            # x, y, sen_lens, distance = batch
+            features = batch[:-1]
+            y = batch[-1]
+            
+            # out = self.model(x, sen_lens, distance)
+            out = self.model(*features)
+            
+            loss = self.criterion(out, y)
+            
+            self.optimizer.zero_grad()
+            loss.backward()
+            self.optimizer.step()
+            
+            n = len(batch[0])
+            
+            losses.append(float(loss) * n)
+            total_samples += n
+            
+        # loss = sum(losses) / total_samples
+        loss = sum(losses)
+
+        return loss
+
+    def infer_step(self, loader):
+        """Given a model and dataloader, perform inference on all data in the dataloader"""
+        with torch.no_grad():
+            self.model.eval()
+            output = []
+            for batch in loader:
+                batch = [e.to(self.device) for e in batch]
+                
+                # x, y, sen_lens, distance = batch
+                features = batch[:-1]
+                y = batch[-1]
+
+                # out = self.model(x, sen_lens, distance)
+                out = self.model(*features)
+                
+                pred = self.model.predict(out)
+                output.extend(list(pred.cpu().numpy()))
+        output = np.array(output)
+        return output
+    
+    def test_step(self, loader, n_true):
+
+        y_true = []
+        y_pred = []
+        losses = [] # done
+        all_doc_lens = []
+        total_samples = 0
+
+        with torch.no_grad():
+            self.model.eval()
+
+            for i, batch in enumerate(loader):
+
+                batch = [x.to(self.device) for x in batch]
+
+                # x, y, sen_lens, distance = batch
+                features = batch[:-1]
+                y = batch[-1]
+
+                # out = self.model(x, sen_lens, distance)
+                out = self.model(*features)
+
+                # Calculate test loss
+                loss = self.criterion(out, y)
+
+                # Predict on test data
+                pred = self.model.predict(out)
+
+                y_true.append(y)
+                y_pred.append(pred)
+
+                n = len(batch[0])
+                losses.append(float(loss) * n)
+                total_samples += n
+
+        # loss = sum(losses) / total_samples
+        loss = sum(losses)
+        
+        y_true = torch.concat(y_true)
+        y_pred = torch.concat(y_pred)
+
+        # Compute test metrics
+        targets = torch.argmax(y_true, dim=1)
+        acc, p, r, f1 = compute_metrics(targets, y_pred)
+        result = [acc, p, r, f1]
+        
+        # additional metrics
+        adj_p, adj_r, adj_f1, o_p, o_r, o_f1, keep_rate = pair_evaluation(targets, y_pred, n_true)
+        
+        adjusted_result = [adj_p, adj_r, adj_f1]
+        original_result = [o_p, o_r, o_f1]
+        
+        return loss, y_pred, result, adjusted_result, original_result, keep_rate
+
+    def fit(self, train_loader, test_loader, n, iters=10, seed=123):
+        
+        max_acc_subtask, max_keep_rate, max_p, max_r, max_f1 = -1., -1., -1., -1., -1.
+
+        for i in range(1, iters+1):
+
+            # Set start time
+            start_time = time.time()
+            
+            # Train
+            train_loss = self.train_step(train_loader)
+
+            # Eval
+            test_loss, y_test_pred, result, adjusted_result, original_result, keep_rate = self.test_step(test_loader, n)
+            
+            # Get test accuracy
+            max_acc_subtask = result[0] if result[0] > max_acc_subtask else max_acc_subtask
+            
+            p, r, f1 = adjusted_result
+            
+            if f1 > max_f1:
+                max_keep_rate, max_p, max_r, max_f1 = keep_rate, p, r, f1
+                
+            elapsed = time.time() - start_time
+            print('epoch {}: train loss {:.4f} test loss {:.4f} time: {:.1f}s'.format(i, train_loss, test_loss, elapsed))
+            
+            print('max_acc_subtask: {:.4f} \n'.format(max_acc_subtask))
+            print('pair filter keep rate: {}'.format(keep_rate))
+            print('first o_p {:.4f} o_r {:.4f} o_f1 {:.4f}'.format(*original_result))
+            print('second p {:.4f} r {:.4f} f1 {:.4f}'.format(*result[1:]))
+            print('both p {:.4f} r {:.4f} f1 {:.4f}'.format(*adjusted_result))
+            print('max_p {:.4f} max_r {:.4f} max_f1 {:.4f}\n'.format(max_p, max_r, max_f1))
+            
+        return max_acc_subtask, max_keep_rate, max_p, max_r, max_f1, original_result

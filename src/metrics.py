@@ -1,87 +1,93 @@
 from sklearn.metrics import precision_score, recall_score, f1_score, accuracy_score
-import numpy as np
 
-def compute_metrics(pred_y, true_y, doc_len, average='binary'): 
-    true, pred = [], []
-    for i, l in enumerate(doc_len):
-        true.extend(true_y[i][:l])
-        pred.extend(pred_y[i][:l])
-    true, pred = np.array(true), np.array(pred)
-    acc = precision_score(true, pred, average='micro')
+import numpy as np
+import torch
+
+def to_numpy(array):
+    array = array.cpu() if type(array) == torch.Tensor else array
+    return np.array(array)
+
+def compute_metrics(y_true, y_pred, mask=False, doc_len=None, average='binary'):
+    """Compute metrics masked by document length"""
+
+    # Cast to numpy
+    y_true, y_pred = to_numpy(y_true), to_numpy(y_pred)
+    
+    # Mask
+    if mask:
+        doc_len = to_numpy(doc_len)
+        true, pred = [], []
+        for i, l in enumerate(doc_len):
+            true.extend(y_true[i][:l])
+            pred.extend(y_pred[i][:l])
+    else:
+        true = y_true
+        pred = y_pred
+    
+    # Compute Metrics
+    acc = accuracy_score(true, pred)
     p = precision_score(true, pred, average=average)
     r = recall_score(true, pred, average=average)
     f1 = f1_score(true, pred, average=average)
-    return acc, p, r, f1
-
-def binary_metrics(y_true, y_pred):
-    pred = np.array(y_pred)
-    true = np.array(y_true)
-    
-    r = recall_score(true, pred)
-    p = precision_score(true, pred)
-    f1 = f1_score(true, pred)
-    acc = accuracy_score(true, pred)
     
     return acc, p, r, f1
 
-def pair_evaluation(pair_id_all, pair_id, pred_y):
-    pair_id_filtered = []
-    for i in range(len(pair_id)):
-        if pred_y[i]:
-            pair_id_filtered.append(pair_id[i]) # pred positive
-    keep_rate = len(pair_id_filtered)/(len(pair_id)+1e-8)
-    s1, s2, s3 = set(pair_id_all), set(pair_id), set(pair_id_filtered)
-    o_acc_num = len(s1 & s2)
-    acc_num = len(s1 & s3)      # true positive
-    o_p, o_r = o_acc_num/(len(s2)+1e-8), o_acc_num/(len(s1)+1e-8)
-    p, r = acc_num/(len(s3)+1e-8), acc_num/(len(s1)+1e-8)
-    f1, o_f1 = 2*p*r/(p+r+1e-8), 2*o_p*o_r/(o_p+o_r+1e-8)
+def pair_evaluation(y_true, y_pred, n):
+    
+    # Cast to numpy
+    y_true, y_pred = to_numpy(y_true), to_numpy(y_pred)
+    
+    # Percentage of candidate pairs that are predicted as true
+    keep_rate = sum(y_pred) / len(y_pred)
+    
+    ### Metrics for first filtering step
+    o_p = sum(y_true) / len(y_true) # o_p gives us precision of first filtering step
+    o_r = sum(y_true) / n # recall of first filtering step, also upper bound of recall
+    o_f1 = (2 * o_p * o_r) / (o_p + o_r)
+    
+    ### Metrics after both filtering steps
+    # if p, r, f1 are lower than o_p, o_r and o_f1, then the filtering is decreasing the performance
+    n_correct = sum(y_true & y_pred)
+    p = n_correct / sum(y_pred) # upper bound is 1.0, same as binary precision
+    r = n_correct / n # upper bound is o_r, same as (binary_recall * o_r)
+    f1 = (2 * p * r) / (p + r) # upper bound is (2 * r) / (1 + r)
     
     return p, r, f1, o_p, o_r, o_f1, keep_rate
 
-# For E2e model
-
-import torch
-from src.utils import getmask
-
-###################################### ACCURACY, PRECISION, RECALL, F1 #######################################
-def metrics(y_true, y_pred):
-    y_true = np.array(y_true); y_pred = np.array(y_pred)
-    true_pos = np.sum((y_true==1.) & (y_pred==1.))
-    true_neg = np.sum((y_true==0.) & (y_pred==0.))
-    false_pos = np.sum((y_true==0.) & (y_pred==1.))
-    false_neg = np.sum((y_true==1.) & (y_pred==0.))
-    epsilon = 1e-9
-    acc = (true_pos + true_neg)/(false_pos + false_neg + true_pos + true_neg + epsilon)
-    p = true_pos/(false_pos + true_pos + epsilon)
-    r = true_pos/(false_neg + true_pos + epsilon)
-    f1 = 2*p*r/(p + r + epsilon)
-    return acc, p, r, f1
-
-def acc_prf_aux(pred_y, true_y, doc_len):
+### For E2E model ###
+def classification_metrics(y_true, y_pred, doc_len):
+    # Replace by compute_metrics
+    
+    # Convert one hot indices to labels
     _, true_indices = torch.max(true_y, 2)
     _, pred_indices = torch.max(pred_y, 2)
+    
+    # Mask
     true_indices_masked = []; pred_indices_masked = []
     for i in range(len(doc_len)):
         true_indices_masked.extend(true_indices[i, :doc_len[i]])
         pred_indices_masked.extend(pred_indices[i, :doc_len[i]])
-    # acc = precision_score(true_indices_masked, pred_indices_masked, average='micro')
-    # p = precision_score(true_indices_masked, pred_indices_masked, average=average)
-    # r = recall_score(true_indices_masked, pred_indices_masked, average=average)
-    # f1 = f1_score(true_indices_masked, pred_indices_masked, average=average)
-    acc, p, r, f1 = metrics(true_indices_masked, pred_indices_masked)
+        
+    # Evaluate
+    acc, p, r, f1 = compute_metrics(true_indices_masked, pred_indices_masked)
+    
     return acc, p, r, f1
     
-def acc_prf_pair(pred_y, true_y, doc_len):
+from src.utils import getmask
+    
+def pair_metrics(y_true, y_pred, doc_len):
+    
+    # Mask
     true_indices_masked_list = []; pred_indices_masked_list = []
     for i in range(len(doc_len)):
         true_y_masked = getmask(true_y[i].clone(), doc_len[i])
         pred_y_masked = getmask(pred_y[i].clone(), doc_len[i])
         _, true_indices_masked = torch.max(true_y_masked, 1)
         _, pred_indices_masked = torch.max(pred_y_masked, 1)
-        # if i==len(doc_len)/2: 
-        #     print(true_indices_masked); print(pred_indices_masked)
         true_indices_masked_list.extend(true_indices_masked)
         pred_indices_masked_list.extend(pred_indices_masked)
-    acc, p, r, f1 = metrics(true_indices_masked_list, pred_indices_masked_list)
+        
+    # Evaluate
+    acc, p, r, f1 = compute_metrics(true_indices_masked_list, pred_indices_masked_list)
+    
     return acc, p, r, f1
