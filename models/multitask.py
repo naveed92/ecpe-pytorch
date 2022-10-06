@@ -22,8 +22,8 @@ class MultitaskClassifier(nn.Module):
         doc_mask = lengths_to_mask(doc_lens, max_len=max_doc_len)
         weights = doc_mask.float().unsqueeze(2).repeat((1,1, self.n_class))
 
-        h_first_s = F.softmax(h_first, dim=2)
-        h_second_s = F.softmax(h_second, dim=2)
+        h_first_s = F.softmax(h_first, dim=-1)
+        h_second_s = F.softmax(h_second, dim=-1)
 
         first_loss = F.binary_cross_entropy(h_first_s.float(), y_first.float(), weight=weights, reduction='mean')
         second_loss = F.binary_cross_entropy(h_second_s.float(), y_second.float(), weight=weights, reduction='mean')
@@ -34,8 +34,8 @@ class MultitaskClassifier(nn.Module):
         return loss
     
     def predict(self, h_first, h_second):
-        pred_first = torch.argmax(h_first, dim=2)
-        pred_second = torch.argmax(h_second, dim=2)
+        pred_first = torch.argmax(h_first, dim=-1)
+        pred_second = torch.argmax(h_second, dim=-1)
         return pred_first, pred_second
 
 class IndependentMultitaskClassifier(MultitaskClassifier):

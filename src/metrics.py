@@ -1,11 +1,7 @@
 from sklearn.metrics import precision_score, recall_score, f1_score, accuracy_score
-
-import numpy as np
 import torch
 
-def to_numpy(array):
-    array = array.cpu() if type(array) == torch.Tensor else array
-    return np.array(array)
+from src.utils import to_numpy
 
 def compute_metrics(y_true, y_pred, mask=False, doc_len=None, average='binary'):
     """Compute metrics masked by document length"""
@@ -54,19 +50,33 @@ def pair_evaluation(y_true, y_pred, n):
     
     return p, r, f1, o_p, o_r, o_f1, keep_rate
 
-# For E2E Model
-    
-from src.utils import getmask
+from src.utils import get_2d_mask
     
 def pair_metrics(y_true, y_pred, doc_len):
+    """ Apply 2D mask on sentence pair label tensors and compute metrice
+    
+    Arguments:
+        y_true (torch.Tensor):
+            Binary Label Tensor with shape (batch_size, max_doc_len * max_doc_len, 2)
+            
+        y_pred (torch.Tensor):
+            * same as y_true
+            
+        doc_len (torch.Tensor):
+            Tensor with shape (batch_size) containing document lengths
+    """
     
     # Mask
-    true_indices_masked_list = []; pred_indices_masked_list = []
+    true_indices_masked_list = []
+    pred_indices_masked_list = []
+    
     for i in range(len(doc_len)):
-        y_true_masked = getmask(y_true[i].clone(), doc_len[i])
-        y_pred_masked = getmask(y_pred[i].clone(), doc_len[i])
-        _, true_indices_masked = torch.max(y_true_masked, 1)
-        _, pred_indices_masked = torch.max(y_pred_masked, 1)
+        y_true_masked = get_2d_mask(y_true[i].clone(), doc_len[i])
+        y_pred_masked = get_2d_mask(y_pred[i].clone(), doc_len[i])
+        
+        true_indices_masked = torch.argmax(y_true_masked, dim=-1)
+        pred_indices_masked = torch.argmax(y_pred_masked, dim=-1)
+        
         true_indices_masked_list.extend(true_indices_masked)
         pred_indices_masked_list.extend(pred_indices_masked)
         

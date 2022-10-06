@@ -1,15 +1,29 @@
 import json
 import torch
+import numpy as np
+
+def to_numpy(array):
+    array = array.cpu() if type(array) == torch.Tensor else array
+    return np.array(array)
 
 def lengths_to_mask(length, max_len=None, dtype=None):
-    # length: B.
-    # return B x max_len.
-    # If max_len is None, then max of length will be used.
+    """
+    Given a 1D tensor of lengths and a max length variable, return a 2D binary mask tensor
+    If length has B elements, then output will have dimension (B, max_len)
+    If max_len is None, then largest value in length will be used instead
+    """
 
-    assert len(length.shape) == 1, 'Length shape should be 1 dimensional.'
+    # assert that length should be a 1-dimensional
+    assert len(length.shape) == 1
+    
+    # Calculate max length if not given
     max_len = max_len or length.max().item()
+    
+    # Compute mask
     mask = torch.arange(max_len, device=length.device,
                         dtype=length.dtype).expand(len(length), max_len) < length.unsqueeze(1)
+    
+    # If dtype is given, cast to it
     if dtype is not None:
         mask = torch.as_tensor(mask, dtype=dtype, device=length.device)
     return mask
@@ -38,17 +52,44 @@ def load_json(path):
     print("Loaded json from path: " + str(path))
     return data
 
-import numpy as np
-
-def getmask(y, doc_len):
+def get_2d_mask(y, doc_len):
+    """Calculate a 2D mask on document pairs
+    
+    Assuming a document with length doc_len which is now padded to max_doc_len
+    We then take all pairs of sentences in this document and assign a label y
+    
+    y will now have shape (max_doc_len * max_doc_len, 2)
+    and doc_len is a integer containing the true document length
+    
+    Now we need to recover the original document 
+    with shape (doc_len * doc_len, 2)
+    
+    Arguments:
+        y (torch.Tensor):
+            Binary label tensor with shape (max_doc_len * max_doc_len, 2)
+            
+        doc_len (int):
+            integer denoting true document length
+            doc_len must be equal to or less than sqrt(y.shape[0])
+            
+    Returns:
+        y_mask (torch.Tensor):
+            Binary label tensor with shape (doc_len * doc_len, 2)
+    
     """
-    input(s) shape: [max_doc_len * max_doc_len, 2], doc_len
-    output shape: [doc_len * doc_len, 2]
-    """
-    i = 0; j = 0
+    
+    # Recover max doc len
     max_doc_len = int(np.sqrt(y.shape[0]))
+    
+    # Output container
     y_mask = torch.zeros(doc_len * doc_len, 2)
-    while j < doc_len**2:
-        y_mask[j : j+doc_len] = y[i : i+doc_len]
-        j += doc_len; i += max_doc_len
+    
+    # We copy values from original tensor to the masked tensor
+    i = 0
+    j = 0
+    while j < doc_len ** 2:
+        y_mask[j : j + doc_len] = y[i : i + doc_len]
+        j += doc_len
+        i += max_doc_len
+    
     return y_mask

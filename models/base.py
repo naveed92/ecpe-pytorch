@@ -39,7 +39,7 @@ class HBiLstmClassifier(nn.Module):
 
         max_doc_len = sent_lens.shape[-1]
         
-        h_softmax = F.softmax(h_out, dim=2)
+        h_softmax = F.softmax(h_out, dim=-1)
         
         doc_mask = lengths_to_mask(doc_lens, max_len=max_doc_len)
 
@@ -50,5 +50,5 @@ class HBiLstmClassifier(nn.Module):
         return loss
     
     def predict(self, h_out):
-        return torch.argmax(h_out, dim=2)
+        return torch.argmax(h_out, dim=-1)
 

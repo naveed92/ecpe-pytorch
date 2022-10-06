@@ -99,8 +99,8 @@ class E2E(nn.Module):
         x_context, _ = self.ind_bilstm(x.float()) # (batch_size, max_doc_len, 2 * n_hidden)
         x = x_context.reshape(-1, 2 * self.n_hidden)
         x = self.dropout2(x) # (batch_size * max_doc_len, 2 * n_hidden)
-        pred_ind = F.softmax(self.ind_linear(x), dim = -1) # (batch_size * max_doc_len, n_class)
-        pred_ind = pred_ind.reshape(-1, self.doc_len, self.n_class) # (batch_size * max_doc_len, n_class)
+        pred_ind = self.ind_linear(x) # (batch_size * max_doc_len, n_class)
+        pred_ind = pred_ind.reshape(-1, self.doc_len, self.n_class) # (batch_size, max_doc_len, n_class)
         
         return x_context, pred_ind
 
@@ -112,8 +112,8 @@ class E2E(nn.Module):
         x_context, _ = self.dep_bilstm(x.float()) # (batch_size, max_doc_len, 2 * n_hidden)
         x = x_context.reshape(-1, 2 * self.n_hidden)
         x = self.dropout2(x) # (batch_size * max_doc_len, 2 * n_hidden)
-        pred_dep = F.softmax(self.dep_linear(x), dim = -1) # (batch_size * max_doc_len, n_class)
-        pred_dep = pred_dep.reshape(-1, self.doc_len, self.n_class) # (batch_size * max_doc_len, n_class)
+        pred_dep = self.dep_linear(x) # (batch_size * max_doc_len, n_class)
+        pred_dep = pred_dep.reshape(-1, self.doc_len, self.n_class) # (batch_size, max_doc_len, n_class)
         
         return x_context, pred_dep
 
@@ -134,7 +134,7 @@ class E2E(nn.Module):
         x_distance = x_distance.reshape(-1, 4 * self.n_hidden + self.embedding_dim_pos)
         x_distance = self.dropout3(x_distance)
         # x is of shape (batch_size * max_doc_len * max_doc_len, 4 * n_hidden + embedding_dim_pos)
-        pred_pair = F.softmax(self.pair_linear2(self.relu(self.pair_linear1(x_distance))), dim = -1)
+        pred_pair = self.pair_linear2(self.relu(self.pair_linear1(x_distance)))
         # pred_pair is of shape (batch_size * max_doc_len * max_doc_len, n_class)
         pred_pair = pred_pair.reshape(-1, self.doc_len * self.doc_len, self.n_class)
         # pred_pair is of shape (batch_size, max_doc_len * max_doc_len, n_class)
@@ -160,8 +160,17 @@ class E2E(nn.Module):
                          [batch_size, doc_len * doc_len, n_class]
         """
         s = self.get_clause_embedding(x)
-        x_ind, pred_ind = self.get_ind_prediction(s)
+        x_ind, h_ind = self.get_ind_prediction(s)
+        pred_ind = F.softmax(h_ind, dim=-1)
         s_pred_cat = torch.cat([s, pred_ind], 2)
-        x_dep, pred_dep = self.get_dep_prediction(s_pred_cat)
-        pred_pair = self.get_pair_prediction(x_ind, x_dep, distance)
-        return pred_ind, pred_dep, pred_pair
+        x_dep, h_dep = self.get_dep_prediction(s_pred_cat)
+        h_pair = self.get_pair_prediction(x_ind, x_dep, distance)
+        return h_ind, h_dep, h_pair
+    
+    def predict(self, h_ind, h_dep, h_pair):
+        y_ind = torch.argmax(h_ind, dim=-1)
+        y_dep = torch.argmax(h_dep, dim=-1)
+        y_pair = torch.argmax(h_pair, dim=-1)
+        return y_ind, y_dep, y_pair
+        
+        

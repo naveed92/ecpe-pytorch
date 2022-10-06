@@ -69,7 +69,7 @@ class BaseTrainer():
         doc_lens = torch.concat(all_doc_lens)
 
         # Compute test metrics
-        targets = torch.argmax(y_true, dim=2)
+        targets = torch.argmax(y_true, dim=-1)
         acc, p, r, f1 = compute_metrics(y_pred, targets, doc_len=doc_lens, mask=True)
         result = [acc, p, r, f1]
 
@@ -257,8 +257,8 @@ class MultiTaskTrainer():
         doc_lens = torch.concat(all_doc_lens)
 
         # Compute test metrics
-        first_targets = torch.argmax(y_first_true, dim=2)
-        second_targets = torch.argmax(y_second_true, dim=2)
+        first_targets = torch.argmax(y_first_true, dim=-1)
+        second_targets = torch.argmax(y_second_true, dim=-1)
         result_first = compute_metrics(y_first_pred, first_targets, doc_len=doc_lens, mask=True)
         result_second = compute_metrics(y_second_pred, second_targets, doc_len=doc_lens, mask=True)
 
@@ -437,7 +437,7 @@ class PairTrainer():
         y_pred = torch.concat(y_pred)
 
         # Compute test metrics
-        targets = torch.argmax(y_true, dim=1)
+        targets = torch.argmax(y_true, dim=-1)
         acc, p, r, f1 = compute_metrics(targets, y_pred)
         result = [acc, p, r, f1]
         

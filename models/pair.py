@@ -36,12 +36,12 @@ class EcpePairClassifier(nn.Module):
         return h_out
     
     def loss(self, h_out, y):
-        h_softmax = F.softmax(h_out, dim=1)
+        h_softmax = F.softmax(h_out, dim=-1)
         loss = F.binary_cross_entropy(h_softmax.float(), y.float(), reduction='mean')
         return loss
     
     def predict(self, h_out):
-        return torch.argmax(h_out, dim=1)
+        return torch.argmax(h_out, dim=-1)
 
 class DqanPairClassifier(nn.Module):
     
@@ -181,7 +181,7 @@ class DqanPairClassifier(nn.Module):
         return pred_prob
     
     def loss(self, h_out, y_pair):
-        h_softmax = F.softmax(h_out, dim=1)
+        h_softmax = F.softmax(h_out, dim=-1)
         loss = F.binary_cross_entropy(h_softmax.float(), y_pair.float(), reduction='mean')
         return loss
     
