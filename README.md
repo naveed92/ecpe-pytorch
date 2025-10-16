@@ -4,7 +4,7 @@
 [![Python 3.7+](https://img.shields.io/badge/python-3.7+-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-1.10.1+-ee4c2c.svg)](https://pytorch.org/)
 
-A comprehensive PyTorch implementation of various neural models for the **Emotion-Cause Pair Extraction (ECPE)** task in Natural Language Processing. This repository contains implementations of state-of-the-art models, datasets, and utilities for conducting experiments on emotion-cause pair extraction.
+A PyTorch implementation of various neural models for the **Emotion-Cause Pair Extraction (ECPE)** task in Natural Language Processing. This repository contains implementations of state-of-the-art models, datasets, and utilities for conducting experiments on emotion-cause pair extraction.
 
 ## 📋 Table of Contents
 
@@ -35,7 +35,7 @@ ECPE identifies:
 - **Cause**: "his unkempt hair and attire" (clause 2)
 - **Pair**: (2, 2) - emotion in clause 2 is caused by content in clause 2
 
-## ✨ Features
+## Features
 
 - **Multiple Model Implementations**: Ready-to-use implementations of state-of-the-art ECPE models
 - **Bilingual Datasets**: Support for both Chinese and English datasets with pre-trained word embeddings
@@ -127,7 +127,7 @@ ecpe_experiments/
    pip install -e .
    ```
 
-## 💻 Usage
+## Usage
 
 ### Loading Data
 
@@ -273,7 +273,7 @@ Each dataset includes:
 
 For detailed data format documentation, see [`data/README.md`](data/README.md).
 
-## 🔬 Experiments
+## Experiments
 
 The repository includes several pre-configured experiment notebooks:
 
@@ -288,7 +288,7 @@ Each notebook includes:
 - Evaluation on test set
 - Metrics computation (Precision, Recall, F1)
 
-## 📖 Citation
+## Citation
 
 If you use this code or datasets in your research, please cite the relevant papers:
 
