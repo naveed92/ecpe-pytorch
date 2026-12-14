@@ -1,343 +1,300 @@
-# Emotion-Cause Pair Extraction (ECPE) Experiments
+# ecpe-pytorch
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.7+](https://img.shields.io/badge/python-3.7+-blue.svg)](https://www.python.org/downloads/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-1.10.1+-ee4c2c.svg)](https://pytorch.org/)
+[![CI](https://github.com/naveed92/ecpe-pytorch/actions/workflows/ci.yml/badge.svg)](https://github.com/naveed92/ecpe-pytorch/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A PyTorch implementation of various neural models for the **Emotion-Cause Pair Extraction (ECPE)** task in Natural Language Processing. This repository contains implementations of state-of-the-art models, datasets, and utilities for conducting experiments on emotion-cause pair extraction.
+PyTorch implementations of three approaches to **Emotion-Cause Pair Extraction (ECPE)**,
+with data loading for the Chinese and English benchmark corpora and a command line that
+runs each experiment under 10-fold cross-validation.
 
-## 📋 Table of Contents
-
-- [About ECPE](#about-ecpe)
-- [Features](#features)
-- [Project Structure](#project-structure)
-- [Installation](#installation)
-- [Usage](#usage)
-- [Models Implemented](#models-implemented)
-- [Datasets](#datasets)
-- [Experiments](#experiments)
-- [Citation](#citation)
-- [License](#license)
-
-## 🎯 About ECPE
-
-**Emotion-Cause Pair Extraction (ECPE)** is a natural language processing task that aims to extract both emotion clauses and their corresponding cause clauses from text documents, and pair them appropriately. Unlike traditional emotion cause extraction, ECPE jointly extracts emotions and their causes without requiring emotion annotations as input.
-
-The task was introduced in the ACL 2019 paper: *"Emotion-Cause Pair Extraction: A New Task to Emotion Analysis in Texts"* by Rui Xia and Zixiang Ding.
-
-### Example
-
-Given the document:
-> *"That day Jobs walked into the lobby of the video game manufacturer Atari and told the personnel director, who was startled by his unkempt hair and attire, that he wouldn't leave until they gave him a job."*
-
-ECPE identifies:
-- **Emotion**: "was startled by" (clause 2, emotion: surprise)
-- **Cause**: "his unkempt hair and attire" (clause 2)
-- **Pair**: (2, 2) - emotion in clause 2 is caused by content in clause 2
-
-## Features
-
-- **Multiple Model Implementations**: Ready-to-use implementations of state-of-the-art ECPE models
-- **Bilingual Datasets**: Support for both Chinese and English datasets with pre-trained word embeddings
-- **Flexible DataLoaders**: PyTorch DataLoaders with custom feature extractors for various model architectures
-- **Cross-Validation**: Built-in support for k-fold cross-validation (10-12 folds)
-- **Modular Architecture**: Clean, modular code structure for easy extension and experimentation
-- **Jupyter Notebooks**: Interactive notebooks for training and evaluation
-- **Pre-computed Pair Data**: Ground truth and prediction pair data for various approaches
-
-## 📁 Project Structure
+ECPE takes a document split into clauses and extracts every pair of an emotion clause
+and the clause that states its cause. Unlike emotion cause extraction, the emotions are
+not given as input. The task was introduced by
+[Xia and Ding (2019)](https://aclanthology.org/P19-1096/).
 
 ```
-ecpe_experiments/
-├── data/                          # Dataset files
-│   ├── cn/                        # Chinese dataset
-│   │   ├── all_data_pair.txt     # Main data file
-│   │   ├── clause_keywords.txt   # Vocabulary keywords
-│   │   ├── cv_folds.json         # Cross-validation splits
-│   │   └── w2v_200.txt           # 200-dim word embeddings
-│   ├── en/                        # English dataset
-│   │   └── [same structure as cn/]
-│   └── README.md                  # Dataset documentation
-│
-├── models/                        # Neural model implementations
-│   ├── base.py                   # Base BiLSTM classifier
-│   ├── components.py             # Reusable neural components (encoders, attention)
-│   ├── e2e.py                    # End-to-end joint model
-│   ├── e2e_old.py                # Legacy E2E implementation
-│   ├── losses.py                 # Custom loss functions
-│   ├── multitask.py              # Multi-task learning models
-│   ├── pair.py                   # Pair classification models (ECPE, DQAN)
-│   └── trainers.py               # Training utilities
-│
-├── src/                           # Core utilities and data processing
-│   ├── data.py                   # Data loading and parsing
-│   ├── dataloader.py             # PyTorch DataLoader factory
-│   ├── doc_features.py           # Document-level feature extraction
-│   ├── pair_features.py          # Pair-level feature extraction
-│   ├── metrics.py                # Evaluation metrics
-│   ├── utils.py                  # General utilities
-│   ├── padding.py                # Padding utilities
-│   └── dynamic_pad.py            # Dynamic padding strategies
-│
-├── pair_data/                     # Preprocessed pair data
-│   ├── ground_truth/             # Gold standard pairs
-│   ├── independent/              # Independent model predictions
-│   ├── interactive_ce/           # Cause extraction interactive approach
-│   └── interactive_ec/           # Emotion-cause interactive approach
-│
-├── papers/                        # Reference papers (PDFs)
-│   ├── ecpe.pdf                  # Original ECPE paper
-│   ├── dqan.pdf                  # DQAN paper
-│   └── e2e.pdf                   # End-to-end model paper
-│
-├── *.ipynb                        # Jupyter notebooks for experiments
-│   ├── ecpe_clf.ipynb            # ECPE classifier experiments
-│   ├── dqan_pair.ipynb           # DQAN pair model experiments
-│   └── e2e_joint.ipynb           # End-to-end joint model experiments
-│
-├── requirements.txt               # Python dependencies
-├── setup.py                      # Package setup file
-├── LICENSE                       # MIT License
-└── README.md                     # This file
+1  That day Jobs walked into the lobby of the video game manufacturer Atari and told the personnel director
+2  who was startled by his unkempt hair and attire          <- emotion (surprise) and its cause
+3  that he would n't leave until they gave him a job .
+
+pairs: (2, 2)
 ```
 
-## 🚀 Installation
+## Models
 
-### Prerequisites
+| Approach | Paper | Classes | Command |
+| --- | --- | --- | --- |
+| Two-step: joint emotion and cause clause extraction (Indep, Inter-EC, Inter-CE), then a pair filter | [Xia and Ding, 2019](https://aclanthology.org/P19-1096/) | `IndependentMultitaskClassifier`, `InteractiveMultitaskClassifier`, `EcpePairClassifier` | `two-step --pair-model ecpe` |
+| Two-step with an attention-based pair filter | [Sun et al., 2021](https://arxiv.org/abs/2104.07221) | `DqanPairClassifier` | `two-step --pair-model dqan` |
+| End-to-end: clauses and pairs extracted jointly (E2E-PextE, E2E-PextC) | [Singh et al., 2021](https://aclanthology.org/2021.wassa-1.9/) | `E2E` | `e2e` |
 
-- Python 3.7 or higher
-- PyTorch 1.10.1 or higher
-- NumPy 1.21.2 or higher
+These are independent re-implementations, not the authors' code. The two-step and
+end-to-end models follow the papers closely. `DqanPairClassifier` keeps the idea of the
+dual-questioning attention network, in which the emotion clause and the cause clause
+each attend over the whole document, but not its exact architecture.
 
-### Setup
+## Results
 
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/yourusername/ecpe_experiments.git
-   cd ecpe_experiments
-   ```
+Means and standard deviations over the 10 folds, one run per fold with `--seed 0` and
+the default settings. Every row can be reproduced with the command in
+[Running experiments](#running-experiments); the per-fold numbers are in
+[`results/`](results).
 
-2. **Install dependencies**
-   ```bash
-   pip install -r requirements.txt
-   ```
+**Chinese corpus** (best epoch chosen on the test fold, as in Xia and Ding, 2019)
 
-3. **Install the package** (optional, for using as a library)
-   ```bash
-   pip install -e .
-   ```
+| Model | Pair P | Pair R | Pair F1 | Pair F1, last epoch | Emotion F1 | Cause F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Two-step, Inter-EC + ECPE filter | 0.675 ± 0.081 | 0.559 ± 0.066 | 0.610 ± 0.065 | 0.605 ± 0.062 | 0.812 ± 0.040 | 0.649 ± 0.068 |
+| Two-step, Inter-EC + DQAN filter | 0.671 ± 0.080 | 0.559 ± 0.065 | 0.608 ± 0.064 | 0.598 ± 0.067 | 0.812 ± 0.040 | 0.649 ± 0.068 |
+| End-to-end, emotion first (E2E-PextE) | 0.638 ± 0.093 | 0.615 ± 0.070 | 0.624 ± 0.071 | 0.590 ± 0.064 | 0.809 ± 0.032 | 0.617 ± 0.076 |
+| End-to-end, cause first (E2E-PextC) | 0.641 ± 0.066 | 0.608 ± 0.076 | 0.623 ± 0.063 | 0.587 ± 0.061 | 0.807 ± 0.032 | 0.602 ± 0.071 |
 
-## Usage
+**English corpus** (best epoch chosen on the validation split)
 
-### Loading Data
+| Model | Pair P | Pair R | Pair F1 | Pair F1, last epoch | Emotion F1 | Cause F1 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Two-step, Inter-EC + ECPE filter | 0.556 ± 0.054 | 0.404 ± 0.033 | 0.467 ± 0.033 | 0.462 ± 0.035 | 0.702 ± 0.031 | 0.565 ± 0.021 |
+| Two-step, Inter-EC + DQAN filter | 0.535 ± 0.049 | 0.414 ± 0.034 | 0.466 ± 0.034 | 0.465 ± 0.035 | 0.702 ± 0.031 | 0.565 ± 0.021 |
+| End-to-end, emotion first (E2E-PextE) | 0.526 ± 0.049 | 0.482 ± 0.045 | 0.500 ± 0.023 | 0.472 ± 0.027 | 0.698 ± 0.031 | 0.515 ± 0.053 |
+| End-to-end, cause first (E2E-PextC) | 0.518 ± 0.049 | 0.477 ± 0.024 | 0.495 ± 0.028 | 0.478 ± 0.037 | 0.699 ± 0.027 | 0.527 ± 0.041 |
 
-```python
-import os
-from src.data import load_data
+How to read these:
 
-# Specify language and data directory
-LANG = 'en'  # 'en' for English or 'cn' for Chinese
-DATA_DIR = './data/'
+- **Against the papers.** Xia and Ding report a pair F1 of 0.613 for Inter-EC on the
+  Chinese corpus, and Singh et al. report 0.502 for E2E-PextE on the English corpus;
+  the corresponding rows here are 0.610 and 0.500. The two-step pipeline scores 0.467 on
+  the English corpus, above the 0.437 that Singh et al. report for it.
+- **The differences between models are small** compared with the spread across folds,
+  and each number comes from a single seed. The tables do not establish a ranking.
+- **Selection inflates the Chinese numbers.** "Pair F1" picks the best epoch per fold;
+  on the Chinese corpus that choice is made on the test fold. "Pair F1, last epoch"
+  involves no selection and is the fairer figure for comparing the two corpora.
+- **The DQAN filter is not the published DQAN** (see [Models](#models)), so its row says
+  nothing about that paper's results.
+- For the two-step rows, emotion and cause F1 are those of the step-1 clause model,
+  which is why they are identical for both filters.
 
-# Load data
-path_to_data = os.path.join(DATA_DIR, LANG, 'all_data_pair.txt')
-docs = load_data(path_to_data)
+## Quick start
 
-# Each doc is a dictionary with doc_id, pairs, and sentences
-print(docs[0])
+```bash
+git clone https://github.com/naveed92/ecpe-pytorch.git
+cd ecpe-pytorch
+pip install -e .
+
+python -m ecpe.download                        # corpora and word vectors, about 105 MB
+python -m ecpe.train e2e --lang en --folds 1   # one fold of the end-to-end model
 ```
 
-### Creating DataLoaders
+Python 3.10 or newer and PyTorch are required. A GPU is not: on a 10-core laptop CPU
+an epoch takes roughly 7 to 12 seconds, and a 10-fold run of one model 20 to 45 minutes.
 
-```python
-from src.dataloader import EcpeDataloaderFactory
+## Running experiments
 
-# Initialize factory
-LANG = 'en'
-FOLD_ID = 1  # Cross-validation fold (1-10 or 1-12 depending on dataset)
-DATA_DIR = './data/'
+```bash
+# Emotion and cause clause extraction only
+python -m ecpe.train clause --model inter-ec --lang cn
 
-dataloader_factory = EcpeDataloaderFactory(LANG, DATA_DIR)
+# Two-step pipeline: clause extraction, then a pair filter over the predicted clauses
+python -m ecpe.train two-step --model inter-ec --pair-model ecpe --lang cn
+python -m ecpe.train two-step --model inter-ec --pair-model dqan --lang en
 
-# Create document-level dataloaders (for independent emotion/cause classification)
-train_loader, test_loader = dataloader_factory.build_doc_dataloader(
-    FOLD_ID=FOLD_ID,
-    max_sen_len=30,
-    max_doc_len=30,
-    batch_size=32
-)
-
-# Or create pair-level dataloaders (for pair classification)
-# For original ECPE model
-train_loader, test_loader = dataloader_factory.build_pair_dataloader_ecpe(FOLD_ID)
-
-# For DQAN model
-train_loader, test_loader = dataloader_factory.build_pair_dataloader_dqan(FOLD_ID)
-
-# For E2E model
-train_loader, test_loader = dataloader_factory.build_pair_dataloader_e2e(FOLD_ID)
+# End-to-end network
+python -m ecpe.train e2e --first emotion --lang en --output results/my_run.json
 ```
 
-### Training a Model
+After `pip install`, `ecpe-train` and `ecpe-download` are available as commands too.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--lang` | `cn` | `cn` or `en` |
+| `--folds` | `1-10` | Folds to run, such as `1`, `1-5` or `1,4,7` |
+| `--model` | `inter-ec` | Clause model of `clause` and `two-step`: `indep`, `inter-ec` or `inter-ce` |
+| `--pair-model` | `ecpe` | Pair filter of `two-step`: `ecpe` or `dqan` |
+| `--pair-train-candidates` | `predicted` | Train the pair filter on the clauses step 1 predicts for the training documents, as the original implementation does, or on `gold` clauses |
+| `--first` | `emotion` | Task the `e2e` model predicts first: `emotion` (E2E-PextE) or `cause` (E2E-PextC) |
+| `--epochs`, `--batch-size`, `--hidden`, `--lr`, `--l2` | per model | Training settings; the defaults follow the reference implementations |
+| `--pair-epochs` | 10 | Epochs of the pair filter in `two-step` |
+| `--max-doc-len`, `--max-sen-len` | 75, 45 | Clauses per document and tokens per clause kept |
+| `--finetune-embeddings` | off | Update the word vectors during training |
+| `--seed` | 0 | Random seed; fold `k` uses `seed + k` |
+| `--device` | `auto` | `auto` uses CUDA when available, otherwise the CPU |
+| `--output` | | Write per-fold and mean results to a JSON file |
+
+## Using the library
 
 ```python
 import torch
-from models.pair import EcpePairClassifier
-from models.trainers import train_model
 
-# Load word embeddings
-emb_matrix = ...  # Load from w2v_200.txt
+from ecpe.dataloader import EcpeDataloaderFactory
+from ecpe.models import E2E
+from ecpe.trainers import End2EndTrainer
 
-# Initialize model
-model = EcpePairClassifier(
-    emb_matrix=emb_matrix,
-    s_lstm_dim=32,
-    embedding_dim_pos=50,
-    p_dropout=0.2
-)
+factory = EcpeDataloaderFactory(lang="en", data_dir="data")  # corpus, vocabulary, embeddings, folds
+train_loader, test_loader = factory.build_pair_dataloader_e2e(fold_id=1)
 
-# Train model
-optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
+model = E2E(factory.emb_matrix, first="emotion")
+optimizer = torch.optim.Adam(model.parameters(), lr=0.005, weight_decay=1e-4)
+result = End2EndTrainer(model, optimizer).fit(train_loader, test_loader, epochs=15)
 
-for epoch in range(num_epochs):
-    for batch in train_loader:
-        x, sent_lens, dists, y = batch
-        
-        # Forward pass
-        h_out = model(x, sent_lens, dists)
-        loss = model.loss(h_out, y)
-        
-        # Backward pass
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
+print(result["best_epoch"], result["best"]["f1"])
 ```
 
-### Running Experiments
+The factory builds loaders for every model:
 
-Use the provided Jupyter notebooks for complete experiment workflows:
+| Method | Batches | Model |
+| --- | --- | --- |
+| `build_doc_dataloader` | `x, sen_lens, doc_lens, y_emotion, y_cause` | clause classifiers |
+| `build_pair_dataloader_ecpe` | `x_pair, sen_lens, distance, y_pair` | `EcpePairClassifier` |
+| `build_pair_dataloader_dqan` | `x_pair, sen_lens, doc_lens, pair_idx, related_dis1, related_dis2, y_pair` | `DqanPairClassifier` |
+| `build_pair_dataloader_e2e` | `x, sen_lens, doc_lens, distance, y_emotion, y_cause, y_pair` | `E2E` |
+
+Each takes a fold number and returns `(train_loader, test_loader)`. The methods without
+the `build_` prefix take a list of documents instead, which is how the validation split
+and the candidates of a two-step pipeline are passed. `factory.docs` holds the parsed
+corpus if you only need the data; see [data/README.md](data/README.md) for its format.
+
+## Data
+
+The corpora and their 200-dimensional word vectors are downloaded from the repositories
+of their authors, [NUSTM/ECPE](https://github.com/NUSTM/ECPE) for Chinese and
+[Aaditya-Singh/E2E-ECPE](https://github.com/Aaditya-Singh/E2E-ECPE) for English, at
+pinned commits and with checksum verification. Only the cross-validation splits are
+stored here. [data/README.md](data/README.md) describes the files, their statistics and
+their provenance.
+
+|  | Chinese | English |
+| --- | --- | --- |
+| Documents | 1,945 | 2,843 |
+| Emotion-cause pairs | 2,167 | 3,215 |
+| Folds | 10, train and test | 10, train, validation and test |
+
+Neither source repository states a license for its data. The MIT license of this
+repository covers the code and split files, not the corpora.
+
+## Evaluation protocol
+
+- **Pair metrics** are precision, recall and F1 over emotion-cause pairs. Recall is
+  measured against every gold pair of the evaluated documents, including pairs a
+  two-step pipeline never proposes and pairs cut off by `--max-doc-len`.
+- **Clause metrics** are precision, recall and F1 of the emotion clauses and of the
+  cause clauses.
+- **Model selection.** With a validation split (English) the reported epoch is the one
+  with the best validation F1. Without one (Chinese) it is the epoch with the best
+  *test* F1, which is the protocol of Xia and Ding (2019) and overestimates performance.
+  The results therefore also include the scores after the last epoch, which involve no
+  selection.
+- **Two-step pipeline.** The pair filter is evaluated on the Cartesian product of the
+  emotion and cause clauses predicted in step 1. `o_p`, `o_r` and `o_f1` in the output
+  are the scores of those candidates before filtering and `keep_rate` is the share the
+  filter keeps.
+
+## Project layout
+
+```
+src/ecpe/
+├── data.py            corpus parser, vocabulary, word vectors, folds
+├── download.py        fetches the corpora (python -m ecpe.download)
+├── doc_features.py    clause-level features and labels
+├── pair_features.py   pair features for each pair model
+├── dataloader.py      EcpeDataloaderFactory
+├── models/
+│   ├── components.py  word attention, clause encoder, document encoder
+│   ├── base.py        HBiLstmClassifier, a single-task clause classifier
+│   ├── multitask.py   Indep, Inter-EC and Inter-CE
+│   ├── pair.py        EcpePairClassifier, DqanPairClassifier
+│   └── e2e.py         E2E
+├── losses.py          masked cross-entropy losses
+├── metrics.py         precision, recall, F1
+├── trainers.py        training and evaluation loops
+└── train.py           experiments (python -m ecpe.train)
+data/                  cross-validation splits; downloads land here
+results/               JSON output of the runs reported above
+scripts/               build_cv_folds.py, summarize_results.py
+tests/                 unit tests and small end-to-end training tests
+```
+
+## Development
 
 ```bash
-jupyter notebook ecpe_clf.ipynb      # ECPE classifier experiments
-jupyter notebook dqan_pair.ipynb     # DQAN model experiments
-jupyter notebook e2e_joint.ipynb     # End-to-end model experiments
+pip install -e ".[dev]"
+pytest          # runs in a few seconds on a synthetic corpus, no download needed
+ruff check . && ruff format --check .
 ```
 
-## 🧠 Models Implemented
+## History
 
-### 1. Hierarchical BiLSTM Classifier (`models/base.py`)
-- Base model for independent emotion and cause extraction
-- Hierarchical architecture: sentence-level + document-level encoding
-- Uses attention mechanism for sentence representation
+This repository merges two earlier ones, `ecpe_experiments` (models and notebooks) and
+`ecpe_datasets` (data and loaders), and keeps the commit history of both. The data
+files and the notebooks were removed in the process, and the experiments moved from the
+notebooks to `ecpe.train`. Code written against the old repositories needs these
+changes:
 
-### 2. ECPE Pair Classifier (`models/pair.py`)
-- Implementation of the original ECPE model (Xia & Ding, ACL 2019)
-- Encodes clause pairs and predicts emotion-cause relationships
-- Includes positional embeddings for relative clause distance
+| Before | Now |
+| --- | --- |
+| `from src.data import ...`, `from ecpe_data.data import ...` | `from ecpe.data import ...` |
+| `from models.pair import ...` | `from ecpe.models import ...` |
+| `build_vocabulary(path_to_clause_keywords)` | `build_vocabulary(docs)` |
+| One-hot labels of shape `(..., 2)` | Class indices |
+| `model.loss(...)` | Functions in `ecpe.losses`, applied by the trainers |
+| Dropout arguments named `keep_prob` | Drop probabilities named `p_dropout` |
 
-### 3. DQAN (Dual-Questioning Attention Network) (`models/pair.py`)
-- Implementation from "A Dual-Questioning Attention Network for Emotion-Cause Pair Extraction"
-- Uses multi-head attention for modeling pair interactions
-- Context-aware representations
+The merge also fixed defects that affect results, so numbers produced with the old
+repositories should not be compared with the ones above:
 
-### 4. End-to-End Joint Model (`models/e2e.py`)
-- Joint extraction and pairing in a single model
-- From "An End-to-End Network for Emotion-Cause Pair Extraction"
-- Simultaneous emotion extraction, cause extraction, and pair prediction
-
-### 5. Multi-task Models (`models/multitask.py`)
-- Multi-task learning approaches combining different objectives
-- Shared representations with task-specific heads
-
-## 📊 Datasets
-
-### Chinese Dataset
-- Source: Xia & Ding (ACL 2019)
-- Location: `data/cn/`
-- Size: ~2,000 documents
-- Cross-validation: 10 folds
-
-### English Dataset
-- Source: Singh et al.
-- Location: `data/en/`
-- Size: ~1,900 documents
-- Cross-validation: 10 folds
-
-### Data Format
-
-Each dataset includes:
-- `all_data_pair.txt`: Main data file with documents, clauses, and emotion-cause pairs
-- `clause_keywords.txt`: Vocabulary for word embeddings
-- `w2v_200.txt`: Pre-trained 200-dimensional word vectors
-- `cv_folds.json`: Train/test splits for k-fold cross-validation
-
-For detailed data format documentation, see [`data/README.md`](data/README.md).
-
-## Experiments
-
-The repository includes several pre-configured experiment notebooks:
-
-1. **`ecpe_clf.ipynb`**: Basic ECPE classifier training and evaluation
-2. **`dqan_pair.ipynb`**: DQAN model experiments with attention visualization
-3. **`e2e_joint.ipynb`**: End-to-end joint model training
-
-Each notebook includes:
-- Data loading and preprocessing
-- Model initialization
-- Training loop
-- Evaluation on test set
-- Metrics computation (Precision, Recall, F1)
+- All ten folds in `cv_folds.json` were the same split. They are now rebuilt from the
+  fold files published with each corpus, and the English validation split, previously
+  unused, is used for model selection.
+- The embedding matrix had twice as many rows as the vocabulary, so words were not
+  paired with their pre-trained vectors.
+- Dropout stayed active during evaluation, and the end-to-end and attention models
+  received keep probabilities where drop probabilities were expected.
+- The vocabulary order changed from run to run, which made saved models unusable.
+- The pair loaders of `EcpeDataloaderFactory` silently dropped part of the data.
+- Word attention was missing its non-linearity, and word vectors were fine-tuned
+  although the reference implementations keep them fixed.
 
 ## Citation
 
-If you use this code or datasets in your research, please cite the relevant papers:
+If you use this code, please cite the papers behind the models and corpora you use.
 
-**Original ECPE Task:**
 ```bibtex
 @inproceedings{xia-ding-2019-emotion,
     title = "Emotion-Cause Pair Extraction: A New Task to Emotion Analysis in Texts",
     author = "Xia, Rui and Ding, Zixiang",
     booktitle = "Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics",
     year = "2019",
-    pages = "1003--1012"
+    pages = "1003--1012",
+    url = "https://aclanthology.org/P19-1096/"
 }
-```
 
-**English Dataset:**
-```bibtex
-@inproceedings{singh2021end,
+@inproceedings{singh-etal-2021-end,
     title = "An End-to-End Network for Emotion-Cause Pair Extraction",
-    author = "Singh, Aaditya and others",
-    year = "2021"
+    author = "Singh, Aaditya and Hingane, Shreeshail and Wani, Saim and Modi, Ashutosh",
+    booktitle = "Proceedings of the Eleventh Workshop on Computational Approaches to Subjectivity, Sentiment and Social Media Analysis",
+    year = "2021",
+    pages = "84--91",
+    url = "https://aclanthology.org/2021.wassa-1.9/"
 }
-```
 
-**DQAN Model:**
-```bibtex
-@article{li2021dual,
+@inproceedings{sun-etal-2021-dual,
     title = "A Dual-Questioning Attention Network for Emotion-Cause Pair Extraction with Context Awareness",
-    author = "Li, Xiangju and others",
-    journal = "arXiv preprint arXiv:2104.07221",
-    year = "2021"
+    author = "Sun, Qixuan and Yin, Yaqi and Yu, Hong",
+    booktitle = "International Joint Conference on Neural Networks (IJCNN)",
+    year = "2021",
+    note = "arXiv:2104.07221"
+}
+
+@inproceedings{gui-etal-2016-event,
+    title = "Event-Driven Emotion Cause Extraction with Corpus Construction",
+    author = "Gui, Lin and Wu, Dongyin and Xu, Ruifeng and Lu, Qin and Zhou, Yu",
+    booktitle = "Proceedings of the 2016 Conference on Empirical Methods in Natural Language Processing",
+    year = "2016",
+    pages = "1639--1649",
+    url = "https://aclanthology.org/D16-1170/"
 }
 ```
 
-## 📄 License
+## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 👤 Author
-
-**Naveed Afzal**
-
-## 🤝 Contributing
-
-Contributions, issues, and feature requests are welcome! Feel free to check the issues page or submit a pull request.
-
-## 📧 Contact
-
-For questions or feedback, please open an issue on GitHub.
-
----
-
-**Note**: This repository is intended for research and educational purposes. The implementations are based on published papers, and the datasets are provided for reproducibility of research results.
+The code is released under the [MIT License](LICENSE). The corpora are not covered by
+it; see [Data](#data).
