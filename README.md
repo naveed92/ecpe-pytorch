@@ -1,4 +1,4 @@
-# ecpe-pytorch
+# Emotion Cause Pair Extraction in Pytorch
 
 [![CI](https://github.com/naveed92/ecpe-pytorch/actions/workflows/ci.yml/badge.svg)](https://github.com/naveed92/ecpe-pytorch/actions/workflows/ci.yml)
 [![Docs](https://github.com/naveed92/ecpe-pytorch/actions/workflows/docs.yml/badge.svg)](https://naveed92.github.io/ecpe-pytorch/)
