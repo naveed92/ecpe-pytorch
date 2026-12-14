@@ -1,86 +1,52 @@
-from sklearn.metrics import precision_score, recall_score, f1_score, accuracy_score
+"""Evaluation metrics."""
+
+from __future__ import annotations
+
 import torch
 
-from src.utils import to_numpy
 
-def compute_metrics(y_true, y_pred, mask=False, doc_len=None, average='binary'):
-    """Compute metrics masked by document length"""
+def prf(n_correct, n_predicted, n_gold):
+    """Precision, recall and F1 from counts. A ratio with a zero denominator is 0."""
+    p = n_correct / n_predicted if n_predicted else 0.0
+    r = n_correct / n_gold if n_gold else 0.0
+    f1 = 2 * p * r / (p + r) if p + r else 0.0
+    return p, r, f1
 
-    # Cast to numpy
-    y_true, y_pred = to_numpy(y_true), to_numpy(y_pred)
-    
-    # Mask
-    if mask:
-        doc_len = to_numpy(doc_len)
-        true, pred = [], []
-        for i, l in enumerate(doc_len):
-            true.extend(y_true[i][:l])
-            pred.extend(y_pred[i][:l])
-    else:
-        true = y_true
-        pred = y_pred
-    
-    # Compute Metrics
-    acc = accuracy_score(true, pred)
-    p = precision_score(true, pred, average=average)
-    r = recall_score(true, pred, average=average)
-    f1 = f1_score(true, pred, average=average)
-    
-    return acc, p, r, f1
 
-def pair_evaluation(y_true, y_pred, n):
-    
-    # Cast to numpy
-    y_true, y_pred = to_numpy(y_true), to_numpy(y_pred)
-    
-    # Percentage of candidate pairs that are predicted as true
-    keep_rate = sum(y_pred) / len(y_pred)
-    
-    ### Metrics for first filtering step
-    o_p = sum(y_true) / len(y_true) # o_p gives us precision of first filtering step
-    o_r = sum(y_true) / n # recall of first filtering step, also upper bound of recall
-    o_f1 = (2 * o_p * o_r) / (o_p + o_r)
-    
-    ### Metrics after both filtering steps
-    # if p, r, f1 are lower than o_p, o_r and o_f1, then the filtering is decreasing the performance
-    n_correct = sum(y_true & y_pred)
-    p = n_correct / sum(y_pred) # upper bound is 1.0, same as binary precision
-    r = n_correct / n # upper bound is o_r, same as (binary_recall * o_r)
-    f1 = (2 * p * r) / (p + r) # upper bound is (2 * r) / (1 + r)
-    
-    return p, r, f1, o_p, o_r, o_f1, keep_rate
+def binary_metrics(y_true, y_pred, mask=None):
+    """Accuracy, precision, recall and F1 of the positive class.
 
-from src.utils import get_2d_mask
-    
-def pair_metrics(y_true, y_pred, doc_len):
-    """ Apply 2D mask on sentence pair label tensors and compute metrice
-    
-    Arguments:
-        y_true (torch.Tensor):
-            Binary Label Tensor with shape (batch_size, max_doc_len * max_doc_len, 2)
-            
-        y_pred (torch.Tensor):
-            * same as y_true
-            
-        doc_len (torch.Tensor):
-            Tensor with shape (batch_size) containing document lengths
+    Args:
+        y_true, y_pred: tensors of 0/1 labels with the same shape.
+        mask: optional boolean tensor of that shape; positions where it is False are ignored.
     """
-    
-    # Mask
-    true_indices_masked_list = []
-    pred_indices_masked_list = []
-    
-    for i in range(len(doc_len)):
-        y_true_masked = get_2d_mask(y_true[i].clone(), doc_len[i])
-        y_pred_masked = get_2d_mask(y_pred[i].clone(), doc_len[i])
-        
-        true_indices_masked = torch.argmax(y_true_masked, dim=-1)
-        pred_indices_masked = torch.argmax(y_pred_masked, dim=-1)
-        
-        true_indices_masked_list.extend(true_indices_masked)
-        pred_indices_masked_list.extend(pred_indices_masked)
-        
-    # Evaluate
-    acc, p, r, f1 = compute_metrics(true_indices_masked_list, pred_indices_masked_list)
-    
-    return acc, p, r, f1
+    y_true, y_pred = torch.as_tensor(y_true), torch.as_tensor(y_pred)
+    if mask is not None:
+        y_true, y_pred = y_true[mask], y_pred[mask]
+    n_correct = int(((y_true == 1) & (y_pred == 1)).sum())
+    acc = float((y_true == y_pred).float().mean()) if y_true.numel() else 0.0
+    return (acc, *prf(n_correct, int((y_pred == 1).sum()), int((y_true == 1).sum())))
+
+
+def pair_filter_metrics(y_true, y_pred, n_gold):
+    """Metrics of a two-step pipeline, before and after the pair filter.
+
+    The candidates are the pairs proposed by the first step. ``y_true`` marks the ones
+    that are gold pairs and ``y_pred`` the ones the filter keeps. ``n_gold`` is the
+    number of gold pairs in the evaluated documents, including those the first step
+    never proposed, so recall is bounded by the first step.
+
+    Returns:
+        dict: ``p``, ``r``, ``f1`` after filtering; ``o_p``, ``o_r``, ``o_f1`` for the
+        unfiltered candidates; ``keep_rate``, the share of candidates the filter keeps.
+    """
+    y_true, y_pred = torch.as_tensor(y_true), torch.as_tensor(y_pred)
+    n_candidates = y_true.numel()
+    n_candidate_gold = int((y_true == 1).sum())
+    n_kept = int((y_pred == 1).sum())
+    n_correct = int(((y_true == 1) & (y_pred == 1)).sum())
+
+    p, r, f1 = prf(n_correct, n_kept, n_gold)
+    o_p, o_r, o_f1 = prf(n_candidate_gold, n_candidates, n_gold)
+    keep_rate = n_kept / n_candidates if n_candidates else 0.0
+    return {"p": p, "r": r, "f1": f1, "o_p": o_p, "o_r": o_r, "o_f1": o_f1, "keep_rate": keep_rate}

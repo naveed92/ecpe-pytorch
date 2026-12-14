@@ -1,99 +1,74 @@
+"""Loss functions. All of them take logits and integer class labels."""
+
+from __future__ import annotations
+
 import torch
-from src.utils import get_2d_mask
-from torch.nn import functional as F
+import torch.nn.functional as F
+from torch import nn
 
-class ce_loss_aux(torch.nn.Module):
-    
-    def __init__(self):
+from ecpe.utils import lengths_to_mask
+
+
+def masked_cross_entropy(logits, targets, mask, negative_weight=1.0, normalizer=None):
+    """Cross-entropy summed over the positions where ``mask`` is True.
+
+    Args:
+        logits: ``(..., n_class)`` unnormalised scores.
+        targets: ``(...)`` integer labels.
+        mask: ``(...)`` boolean, False for padded positions.
+        negative_weight: weight of the positions whose label is 0.
+        normalizer: value the sum is divided by; defaults to the number of valid positions.
+    """
+    loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), targets.reshape(-1), reduction="none")
+    weight = mask.reshape(-1).to(loss.dtype)
+    if negative_weight != 1.0:
+        weight = weight * torch.where(targets.reshape(-1) == 0, negative_weight, 1.0)
+    if normalizer is None:
+        normalizer = mask.sum()
+    return (loss * weight).sum() / normalizer
+
+
+def clause_loss(logits, targets, doc_lens):
+    """Mean cross-entropy over the real clauses of each document.
+
+    Args:
+        logits: ``(batch, max_doc_len, n_class)``
+        targets: ``(batch, max_doc_len)``
+        doc_lens: ``(batch,)``
+    """
+    return masked_cross_entropy(logits, targets, lengths_to_mask(doc_lens, logits.shape[1]))
+
+
+def pair_grid_loss(logits, targets, doc_lens, negative_weight=1.0):
+    """Cross-entropy over the clause-pair grid of each document.
+
+    Negative pairs vastly outnumber positive ones, so they are scaled by
+    ``negative_weight``. Following Singh et al. (2021) the sum is divided by the number
+    of clauses in the batch rather than the number of pairs.
+
+    Args:
+        logits: ``(batch, max_doc_len, max_doc_len, n_class)``
+        targets: ``(batch, max_doc_len, max_doc_len)``
+        doc_lens: ``(batch,)``
+    """
+    clause_mask = lengths_to_mask(doc_lens, logits.shape[1])
+    mask = clause_mask.unsqueeze(2) & clause_mask.unsqueeze(1)
+    return masked_cross_entropy(logits, targets, mask, negative_weight, normalizer=doc_lens.sum())
+
+
+class E2ELoss(nn.Module):
+    """Weighted sum of the emotion, cause and pair losses of the end-to-end model."""
+
+    def __init__(self, emotion_weight=1.0, cause_weight=1.0, pair_weight=2.5, diminish_factor=0.4):
         super().__init__()
-
-    def forward(self, y_true, y_pred, doc_len, diminish_factor=1.0):
-        '''
-        input(s) shape: [batch_size, doc_len, 2]
-        output shape: []
-        '''
-        y_true = y_true.cpu()
-        y_pred = y_pred.cpu()
-        doc_len = doc_len.cpu()
-        
-        loss = torch.autograd.Variable(torch.zeros([], dtype=torch.double))
-        
-        for i in range(len(doc_len)):
-            y_true_masked = y_true[i, :doc_len[i]]
-            y_pred_masked = y_pred[i, :doc_len[i]].double()
-            
-            y_pred_masked_ones = torch.log(y_pred_masked[:, 1][y_true_masked[:, 1] == 1.])
-            y_pred_masked_zeros = torch.log(y_pred_masked[:, 0][y_true_masked[:, 0] == 1.])
-            pos_loss = -torch.sum(y_pred_masked_ones)
-            neg_loss = -torch.sum(y_pred_masked_zeros) * diminish_factor
-            loss += pos_loss + neg_loss
-            # loss -= torch.sum(y_true_masked * torch.log(y_pred_masked))
-            
-        loss /= torch.sum(doc_len)
-        loss.requires_grad_(True)
-        return loss
-
-class ce_loss_pair(torch.nn.Module):
-    
-    def __init__(self, diminish_factor):
-        super().__init__()
+        self.emotion_weight = emotion_weight
+        self.cause_weight = cause_weight
+        self.pair_weight = pair_weight
         self.diminish_factor = diminish_factor
 
-    def forward(self, y_true, y_pred, doc_len):
-        '''
-        input(s) shape: [batch_size, doc_len, 2]
-        output shape: []
-        '''
-        y_true = y_true.cpu()
-        y_pred = y_pred.cpu()
-        doc_len = doc_len.cpu()
-        
-        loss = torch.autograd.Variable(torch.zeros([], dtype=torch.double))
-        
-        for i in range(len(doc_len)):
-            y_true_masked = get_2d_mask(y_true[i].clone(), doc_len[i])
-            y_pred_masked = get_2d_mask(y_pred[i].clone(), doc_len[i]).double()
-            
-            y_pred_masked_ones = torch.log(y_pred_masked[:, 1][y_true_masked[:, 1] == 1])
-            pos_loss = -torch.sum(y_pred_masked_ones)
-            
-            y_pred_masked_zeros = torch.log(y_pred_masked[:, 0][y_true_masked[:, 0] == 1])
-            neg_loss = -torch.sum(y_pred_masked_zeros)
-            
-            ############################## Give less weight to -ve examples ##############################
-            neg_loss *= self.diminish_factor
-            loss += pos_loss + neg_loss
-            # y_pred_masked needs to be of dtype double
-            
-        loss /= torch.sum(doc_len)
-        loss.requires_grad_(True)
-        return loss
-    
-class ce_loss_weighted(torch.nn.Module):
-    
-    def __init__(self, weight_first, weight_second, weight_pair, diminish_factor):
-        super().__init__()
-        
-        self.weight_first = weight_first
-        self.weight_second = weight_second
-        self.weight_pair = weight_pair
-        self.diminish_factor = diminish_factor
-        
-        self.classification_loss = ce_loss_aux()
-        self.pair_loss = ce_loss_pair(self.diminish_factor)
-        
-    def forward(self, y_true_first, y_true_second, y_true_pair, h_pred_first, h_pred_second, h_pred_pair, doc_lens):
-        
-        # Apply Softmax
-        h_pred_first = F.softmax(h_pred_first, dim=-1)
-        h_pred_second = F.softmax(h_pred_second, dim=-1)
-        h_pred_pair = F.softmax(h_pred_pair, dim=-1)
-        
-        # Compute Loss Components
-        loss_first = self.classification_loss(y_true_first, h_pred_first, doc_lens)
-        loss_second = self.classification_loss(y_true_second, h_pred_second, doc_lens)
-        loss_pair = self.pair_loss(y_true_pair, h_pred_pair, doc_lens)
-        
-        # Compute weighted loss
-        loss = (loss_first * self.weight_first) + (loss_second * self.weight_second) + (loss_pair * self.weight_pair)
-        return loss
+    def forward(self, logits_emotion, logits_cause, logits_pair, y_emotion, y_cause, y_pair, doc_lens):
+        return (
+            self.emotion_weight * clause_loss(logits_emotion, y_emotion, doc_lens)
+            + self.cause_weight * clause_loss(logits_cause, y_cause, doc_lens)
+            + self.pair_weight * pair_grid_loss(logits_pair, y_pair, doc_lens, self.diminish_factor)
+        )

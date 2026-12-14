@@ -1,107 +1,85 @@
+"""Joint emotion and cause clause classifiers: the first step of the two-step approach
+of Xia and Ding (2019).
+
+Both models share one clause encoder and return ``(logits_emotion, logits_cause)``,
+each of shape ``(batch, max_doc_len, n_class)``.
+"""
+
+from __future__ import annotations
+
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
-from models.components import LstmSentEncoder, LstmDocEncoder
+from torch import nn
 
-from src.utils import lengths_to_mask
+from ecpe.models.components import LstmDocEncoder, LstmSentEncoder
 
-class MultitaskClassifier(nn.Module):
+TASKS = ("emotion", "cause")
 
-    def __init__(self, n_class, w_first, w_second):
-        
+
+def predict(logits_emotion, logits_cause):
+    return torch.argmax(logits_emotion, dim=-1), torch.argmax(logits_cause, dim=-1)
+
+
+class IndependentMultitaskClassifier(nn.Module):
+    """Indep: emotion and cause clauses are classified by two independent document encoders."""
+
+    def __init__(
+        self,
+        emb_matrix,
+        s_lstm_dim=100,
+        d_lstm_dim=100,
+        n_class=2,
+        p_dropout=0.2,
+        p_dropout_out=0.0,
+        freeze_embeddings=True,
+    ):
         super().__init__()
-
-        self.n_class = n_class
-        self.w_first = w_first
-        self.w_second = w_second
-
-    def loss(self, h_first, h_second, sent_lens, doc_lens, y_first, y_second):
-
-        max_doc_len = sent_lens.shape[-1]
-
-        doc_mask = lengths_to_mask(doc_lens, max_len=max_doc_len)
-        weights = doc_mask.float().unsqueeze(2).repeat((1,1, self.n_class))
-
-        h_first_s = F.softmax(h_first, dim=-1)
-        h_second_s = F.softmax(h_second, dim=-1)
-
-        first_loss = F.binary_cross_entropy(h_first_s.float(), y_first.float(), weight=weights, reduction='mean')
-        second_loss = F.binary_cross_entropy(h_second_s.float(), y_second.float(), weight=weights, reduction='mean')
-
-        # TODO: Apply L2 Regularization by changing weight_decay parameter
-        loss = (self.w_first * first_loss) + (self.w_second * second_loss)
-        
-        return loss
-    
-    def predict(self, h_first, h_second):
-        pred_first = torch.argmax(h_first, dim=-1)
-        pred_second = torch.argmax(h_second, dim=-1)
-        return pred_first, pred_second
-
-class IndependentMultitaskClassifier(MultitaskClassifier):
-    
-    def __init__(self, emb_matrix, s_lstm_dim=32, d_lstm_dim=32, n_class=2, p_dropout=0.2, w_first=0.5, w_second=0.5):
-
-        super().__init__(n_class, w_first, w_second)
-
-        self.n_hidden = s_lstm_dim * 2
-
-        self.sent_encoder = LstmSentEncoder(emb_matrix, s_lstm_dim, p_dropout)
-
-        ### independent ###
-        self.first_encoder = LstmDocEncoder(self.n_hidden, d_lstm_dim, p_dropout)
-        self.second_encoder = LstmDocEncoder(self.n_hidden, d_lstm_dim, p_dropout)
-    
-    def forward(self, x, sent_lens, doc_lens):
-
-        # x -> (batch_size, max_doc_len, max_sent_len)
-        # sent_lens -> (batch_size, max_doc_len)
-        # doc_lens -> (batch_size)
-
-        ### Get max sentence and document lengths ###
-        # TODO: compute these directly in encoders
-        max_doc_len, max_sent_len = x.shape[1], x.shape[2]
-
-        h_att = self.sent_encoder(x, sent_lens, max_sent_len)
-
-        h_att_reshaped = h_att.reshape(-1, max_doc_len, self.n_hidden) # (batch_size, max_doc_len, n_hidden)
-
-        ### independent doc encoders ###
-        h_first = self.first_encoder(h_att_reshaped, doc_lens, max_doc_len)
-        h_second = self.second_encoder(h_att_reshaped, doc_lens, max_doc_len)
-
-        return h_first, h_second
-
-class InteractiveMultitaskClassifier(MultitaskClassifier):
-
-    def __init__(self, emb_matrix, s_lstm_dim=32, d_lstm_dim=32, n_class=2, p_dropout=0.2, w_first=0.5, w_second=0.5):
-
-        super().__init__(n_class, w_first, w_second)
-
-        self.n_hidden = s_lstm_dim * 2
-
-        self.sent_encoder = LstmSentEncoder(emb_matrix, s_lstm_dim, p_dropout)
-
-        ### interactive: Modified for second ###
-        self.first_encoder = LstmDocEncoder(self.n_hidden, d_lstm_dim, p_dropout)
-        self.second_encoder = LstmDocEncoder(self.n_hidden + self.n_class, d_lstm_dim, p_dropout)
+        self.sent_encoder = LstmSentEncoder(emb_matrix, s_lstm_dim, p_dropout, freeze_embeddings)
+        dim = self.sent_encoder.output_dim
+        self.emotion_encoder = LstmDocEncoder(dim, d_lstm_dim, p_dropout_out, n_class)
+        self.cause_encoder = LstmDocEncoder(dim, d_lstm_dim, p_dropout_out, n_class)
 
     def forward(self, x, sent_lens, doc_lens):
+        clauses = self.sent_encoder(x, sent_lens)
+        return self.emotion_encoder(clauses, doc_lens), self.cause_encoder(clauses, doc_lens)
 
-        # x -> (batch_size, max_doc_len, max_sent_len)
-        # sent_lens -> (batch_size, max_doc_len)
-        # doc_lens -> (batch_size)
+    predict = staticmethod(predict)
 
-        ### Get max sentence and document lengths ###
-        # TODO: compute these directly in encoders
-        max_doc_len, max_sent_len = x.shape[1], x.shape[2]
 
-        h_att = self.sent_encoder(x, sent_lens, max_sent_len)
-        h_att_reshaped = h_att.reshape(-1, max_doc_len, self.n_hidden) # (batch_size, max_doc_len, n_hidden)
+class InteractiveMultitaskClassifier(nn.Module):
+    """Inter-EC and Inter-CE: the prediction of one task is fed to the encoder of the other.
 
-        ### interactive: concat step for second ###
-        h_first = self.first_encoder(h_att_reshaped, doc_lens, max_doc_len)
-        h_concat = torch.cat((h_att_reshaped, h_first), -1) # (batch_size, max_doc_len, n_hidden + n_class)
-        h_second = self.second_encoder(h_concat, doc_lens, max_doc_len)
+    With ``first="emotion"`` (Inter-EC) emotion clauses are predicted first and their
+    class probabilities are appended to the clause vectors used for cause extraction.
+    ``first="cause"`` (Inter-CE) does the reverse.
+    """
 
-        return h_first, h_second
+    def __init__(
+        self,
+        emb_matrix,
+        s_lstm_dim=100,
+        d_lstm_dim=100,
+        n_class=2,
+        p_dropout=0.2,
+        p_dropout_out=0.0,
+        first="emotion",
+        freeze_embeddings=True,
+    ):
+        super().__init__()
+        if first not in TASKS:
+            raise ValueError(f"first must be one of {TASKS}, got {first!r}")
+        self.first = first
+        self.sent_encoder = LstmSentEncoder(emb_matrix, s_lstm_dim, p_dropout, freeze_embeddings)
+        dim = self.sent_encoder.output_dim
+        self.first_encoder = LstmDocEncoder(dim, d_lstm_dim, p_dropout_out, n_class)
+        self.second_encoder = LstmDocEncoder(dim + n_class, d_lstm_dim, p_dropout_out, n_class)
+
+    def forward(self, x, sent_lens, doc_lens):
+        clauses = self.sent_encoder(x, sent_lens)
+        logits_first = self.first_encoder(clauses, doc_lens)
+        with_prediction = torch.cat([clauses, torch.softmax(logits_first, dim=-1)], dim=-1)
+        logits_second = self.second_encoder(with_prediction, doc_lens)
+        if self.first == "emotion":
+            return logits_first, logits_second
+        return logits_second, logits_first
+
+    predict = staticmethod(predict)

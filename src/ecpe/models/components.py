@@ -1,168 +1,101 @@
-"""Model Class"""
+"""Building blocks shared by the models: embeddings, attention and the two BiLSTM encoders."""
+
+from __future__ import annotations
 
 import torch
-import torch.nn as nn
-import torch.nn.functional as F
-
+from torch import nn
 from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence
 
-from src.utils import lengths_to_mask
+from ecpe.utils import lengths_to_mask
 
-# TODO: Move pred layer to classiifer
-# TODO: Separate reshaping part from sent encoder
-# TODO: Separate attention module
-# TODO: Modularize lstm layer
-# TODO: Move embedding to after reshape
 
-"""
-class Attention(nn.Module):
-    # Attention module from https://github.com/Aaditya-Singh/E2E-ECPE
-    def __init__(self, n_hidden, sen_len):
+def make_word_embedding(emb_matrix, freeze=True):
+    """Word embedding initialised from ``emb_matrix``; row 0 is the padding vector.
+
+    The vectors stay fixed unless ``freeze`` is False. The reference implementations keep
+    them fixed, and fine-tuning them overfits quickly on corpora of this size.
+    """
+    weights = torch.as_tensor(emb_matrix, dtype=torch.float32)
+    return nn.Embedding.from_pretrained(weights, freeze=freeze, padding_idx=0)
+
+
+def make_position_embedding(dim, n_positions=200):
+    """Trainable embedding of relative clause positions; index 0 is reserved for padding."""
+    embedding = nn.Embedding(n_positions + 1, dim, padding_idx=0)
+    nn.init.normal_(embedding.weight, mean=0.0, std=0.1)
+    with torch.no_grad():
+        embedding.weight[0].zero_()
+    return embedding
+
+
+class WordAttention(nn.Module):
+    """Attention pooling over the tokens of a clause.
+
+    Each token is scored with ``v . tanh(W h + b)``; the scores are normalised over the
+    real tokens of the clause and used to average the token states.
+    """
+
+    def __init__(self, dim):
         super().__init__()
-        self.n_hidden = n_hidden
-        self.sen_len = sen_len
-        self.linear1 = nn.Linear(n_hidden*2, n_hidden*2)
-        self.linear2 = nn.Linear(n_hidden*2, 1)
+        self.proj = nn.Linear(dim, dim)
+        self.score = nn.Linear(dim, 1, bias=False)
 
-    def forward(self, x):
-        
-        # input shape: [batch_size * doc_len, sen_len, 2 * n_hidden]
-        # output shape: [batch_size * doc_len, 2 * n_hidden]
-        
-        pass
-"""
+    def forward(self, h, mask):
+        # h: (n, max_sent_len, dim), mask: (n, max_sent_len), True for real tokens.
+        scores = self.score(torch.tanh(self.proj(h))).squeeze(-1)
+        weights = torch.softmax(scores.masked_fill(~mask, float("-inf")), dim=-1)
+        return torch.bmm(weights.unsqueeze(1), h).squeeze(1)  # (n, dim)
+
 
 class LstmSentEncoder(nn.Module):
-    
-    def __init__(self, emb_matrix, s_lstm_dim=32, p_dropout=0.2):
+    """Encode clauses with a word-level BiLSTM followed by attention pooling.
+
+    Accepts word ids of shape ``(..., max_sent_len)`` with matching lengths ``(...)`` and
+    returns clause vectors of shape ``(..., 2 * s_lstm_dim)``. Padded clauses, whose
+    length is 0, are skipped and get a zero vector.
+    """
+
+    def __init__(self, emb_matrix, s_lstm_dim=100, p_dropout=0.2, freeze_embeddings=True):
         super().__init__()
+        self.output_dim = 2 * s_lstm_dim
+        self.embedding = make_word_embedding(emb_matrix, freeze_embeddings)
+        self.dropout = nn.Dropout(p_dropout)
+        self.lstm = nn.LSTM(self.embedding.embedding_dim, s_lstm_dim, bidirectional=True, batch_first=True)
+        self.attention = WordAttention(self.output_dim)
 
-        self.n_hidden = s_lstm_dim * 2
-        self.p_dropout = p_dropout
-        self.s_lstm_dim = s_lstm_dim
-        n_vocab, embed_dim = emb_matrix.shape
+    def forward(self, x, sent_lens):
+        flat_x = x.reshape(-1, x.shape[-1])
+        flat_lens = sent_lens.reshape(-1)
+        out = torch.zeros(flat_x.shape[0], self.output_dim, device=x.device)
 
-        # Embedding Layer
-        self.embedding = nn.Embedding.from_pretrained(torch.FloatTensor(emb_matrix), freeze=False)
-        
-        # Attention layers
-        self.word_att_1 = nn.Linear(self.n_hidden, self.n_hidden, bias=True)
-        self.word_att_2 = nn.Linear(self.n_hidden, 1, bias=False) # Or bias = True
+        keep = flat_lens > 0
+        if keep.any():
+            lens = flat_lens[keep]
+            max_len = int(lens.max())
+            embedded = self.dropout(self.embedding(flat_x[keep, :max_len]))
+            packed = pack_padded_sequence(embedded, lens.cpu(), batch_first=True, enforce_sorted=False)
+            h, _ = pad_packed_sequence(self.lstm(packed)[0], batch_first=True, total_length=max_len)
+            out[keep] = self.attention(h, lengths_to_mask(lens, max_len))
 
-        # LSTM Layers
-        self.lstm_sent = nn.LSTM(embed_dim, s_lstm_dim, bidirectional=True, batch_first=True)
-    
-    def forward(self, x, sent_lens, max_sent_len):
-        
-        # import pdb; pdb.set_trace()
-        
-        # max_doc_len, max_sent_len = doc_lens.max(), sent_lens.max()
-        
-        # Crop x and sent_lens to remove excess zeros # comment if using dynamic padding
-        # x = x[:, :max_doc_len, :max_sent_len]
-        # sent_lens = sent_lens[:, :max_doc_len]
-        
-        """Apply embedding layer"""
-        # Get embedding for the sequences
-        x_embed = self.embedding(x)  # (batch_size, max_doc_len, max_sent_len, embed_size)
-        
-        """Apply dropout"""
-        # Apply dropout
-        x_dropout = F.dropout(x_embed, p=self.p_dropout) # (batch_size, max_doc_len, max_sent_len, embed_size)
-        
-        """Flatten sentence lengths"""
-        # Stack sentence lengths
-        sent_lens_stacked = sent_lens.reshape(-1) # (batch_size * max_doc_len)
-        # Set all zero length (pad-only) sequences to length 1, this is for compatibility with pack_padding_sequences
-        sent_lens_stacked[sent_lens_stacked == 0] = 1 # (batch_size * max_doc_len)
-        
-        # import pdb; pdb.set_trace()
+        return out.reshape(*x.shape[:-1], self.output_dim)
 
-        # TODO: optimize with https://pytorch.org/docs/stable/generated/torch.nn.DataParallel.html#torch.nn.DataParallel
-        # Reshape sequences to stack all utterances across all dialogues in the batch
-        x_stacked = x_dropout.reshape(-1, x_dropout.shape[-2], x_dropout.shape[-1])  # (batch_size * max_doc_len, max_sent_len, embed_size)
-        # Padding, packing and lstm forward pass # Reference: https://pytorch.org/docs/stable/generated/torch.nn.utils.rnn.PackedSequence.html
-        # Pack
-
-        # Separate?
-        
-        """Sentence level LSTM""" 
-
-        # Apply embedding and dropout here?
-
-        x_packed_sent = pack_padded_sequence(x_stacked, sent_lens_stacked.tolist(), batch_first=True, enforce_sorted=False)  #  Tuple -> [(sum(sent_lens_stacked), embed_size), (max_sent_len), (batch_size * max_doc_len), (batch_size * max_doc_len)]
-        # apply lstm
-        h_sent_packed, _ = self.lstm_sent(x_packed_sent) # Tuple -> [(sum(sent_lens_stacked), lstm_hidden_size*2), (max_sent_len,), (batch_size * max_doc_len), (batch_size * max_doc_len)]
-        # Unpack <x><x><x>
-        h_sent, _ = pad_packed_sequence(h_sent_packed, batch_first=True, total_length=max_sent_len)  # (batch_size * max_doc_len, max_sent_len, lstm_hidden_size*2)
-
-        """Word Attention Layer"""
-        # Get sentence length binary mask
-        sent_mask = lengths_to_mask(sent_lens_stacked, max_len=max_sent_len) # (batch_size * max_doc_len, max_sent_len)
-        
-        # Stack all words over all sentences in batch
-        h_sent_stacked = h_sent.reshape(-1, h_sent.shape[-1]) # (batch_size * max_doc_len * max_sent_len, lstm_hidden_size*2)
-        # Compute word level attention weights via masked softmax
-        
-        alpha = self.word_att_2(self.word_att_1(h_sent_stacked)) # (batch_size * max_doc_len * max_sent_len, 1)
-        # OR alpha = self.word_att_2(torch.tanh(self.word_att_1(h_sent_stacked)))
-        
-        alpha_squeezed = alpha.squeeze() # (batch_size * max_doc_len * sent_lens.max())
-        
-        alpha_reshaped = alpha_squeezed.reshape(-1, max_sent_len) # (batch_size * max_doc_len, max_sent_len)
-        
-        # Exponential for Masked softmax
-        exp = torch.exp(alpha_reshaped) # (batch_size * max_doc_len, max_sent_len
-        # Mask padding elements by setting to zero
-        exp_masked = exp.masked_fill(~sent_mask, 0) # (batch_size * max_doc_len, max_sent_len)
-        # Compute normalization factor
-        exp_norm = exp_masked.sum(dim=1) # (batch_size * max_doc_len)
-        exp_unsqueezed = exp_norm.unsqueeze(dim=1) # (batch_size * max_doc_len, 1)
-        # Normalize
-        word_att_weights = torch.divide(exp_masked, exp_unsqueezed).unsqueeze(dim=1) # (batch_size * max_doc_len, 1, max_sent_len)
-        # Apply attention
-        # Torch.matmul ignores first batch dimension and broadcasts the operation over it, In this case
-        # the matmul is done for 2 matrices of shapes (1, max_sent_len) X (max_sent_len n_hidden)
-        # returning a matrix of (1, n_hidden) which is further squeezed to a single (n_hidden) embedding for each
-        # sentence in the batch
-
-        h_att = torch.matmul(word_att_weights, h_sent).squeeze() # (batch_size * max_doc_len, n_hidden)
-
-        return h_att
 
 class LstmDocEncoder(nn.Module):
-    
-    def __init__(self, n_hidden=64, d_lstm_dim=32, p_dropout=0.2, n_class=2):
+    """Contextualise clause vectors with a document-level BiLSTM and classify each clause.
+
+    ``forward`` returns logits of shape ``(batch, max_doc_len, n_class)``, preceded by
+    the BiLSTM states ``(batch, max_doc_len, 2 * d_lstm_dim)`` when ``output_hidden`` is set.
+    """
+
+    def __init__(self, input_dim=200, d_lstm_dim=100, p_dropout=0.0, n_class=2):
         super().__init__()
+        self.output_dim = 2 * d_lstm_dim
+        self.lstm = nn.LSTM(input_dim, d_lstm_dim, bidirectional=True, batch_first=True)
+        self.dropout = nn.Dropout(p_dropout)
+        self.pred_layer = nn.Linear(self.output_dim, n_class)
 
-        self.p_dropout = p_dropout
-        self.n_hidden = n_hidden
-        self.d_lstm_dim = d_lstm_dim
-
-        # Doc level lstm
-        self.lstm_doc = nn.LSTM(self.n_hidden, d_lstm_dim, bidirectional=True, batch_first=True)
-        
-        # Pred layer
-        self.pred_layer = nn.Linear(2 * d_lstm_dim, n_class)
-    
-    def forward(self, x, doc_lens, max_doc_len, output_hidden=False):
-
-        """Dialog level lstm"""
-        # Concat preds here for interactive model
-        # s = tf.concat([s, pred_cause], 2) # Uncomment for P_cause and P_emotion
-
-        # Padding, packing and lstm
-        h_att_packed = pack_padded_sequence(x, doc_lens.tolist(), batch_first=True, enforce_sorted=False)
-        h_doc_packed, _ = self.lstm_doc(h_att_packed)
-        h_doc, _ = pad_packed_sequence(h_doc_packed, batch_first=True, total_length=max_doc_len)  # (batch_size, max_doc_len, lstm2_hidden_size*2)
-        
-        """Pred Layer"""
-        h_doc_dropout = F.dropout(h_doc, p=self.p_dropout)
-        h_out = self.pred_layer(h_doc_dropout) # (batch_size, max_doc_len, n_classes)
-        
-        if output_hidden:
-            return h_doc, h_out
-        else:
-            return h_out
-    
-
+    def forward(self, x, doc_lens, output_hidden=False):
+        packed = pack_padded_sequence(x, doc_lens.cpu(), batch_first=True, enforce_sorted=False)
+        h, _ = pad_packed_sequence(self.lstm(packed)[0], batch_first=True, total_length=x.shape[1])
+        logits = self.pred_layer(self.dropout(h))
+        return (h, logits) if output_hidden else logits

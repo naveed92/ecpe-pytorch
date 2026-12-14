@@ -1,187 +1,168 @@
-import os
-import json
+"""PyTorch DataLoaders for the ECPE models.
 
-from torch.utils.data import DataLoader
+Every batch is a tuple whose last entries are the labels. Its layout is given in the
+docstring of the method that builds the loader and matches the trainer of the same
+model in :mod:`ecpe.trainers`.
+"""
 
-from src.data import load_data, load_w2v, build_vocabulary
-from src.doc_features import get_doc_features_batch
-from src.pair_features import get_pair_features_ecpe, get_pair_features_dqan, get_pair_features_e2e
+from __future__ import annotations
 
-def load_json(path):
-    with open(path, 'rb') as f:
-        data = json.load(f)
-    print("Loaded json from path: " + str(path))
-    return data
+import torch
+from torch.utils.data import DataLoader, TensorDataset
 
-class EcpeDataloaderFactory:
-    """Class to generate pytorch dataloaders to train various ECPE models
+from ecpe.data import build_vocabulary, corpus_paths, load_data, load_folds, load_w2v, split_by_fold
+from ecpe.doc_features import get_doc_features_batch
+from ecpe.pair_features import (
+    get_pair_features_dqan,
+    get_pair_features_e2e,
+    get_pair_features_ecpe,
+    gold_pair_ids,
+)
 
-    Attributes:
 
-    LANG (str):
-        Language for the dataset to load, Possible values are 'en' for english or 'cn' for chinese
-    
+class EcpeDataset(TensorDataset):
+    """A TensorDataset that also records ``n_gold``, the number of gold pairs in the
+    documents it was built from. Pair recall is measured against this number, so pairs
+    lost to truncation or never proposed as candidates still count as misses."""
+
+    def __init__(self, *arrays, n_gold):
+        super().__init__(*(torch.as_tensor(a) for a in arrays))
+        self.n_gold = n_gold
+
+
+class TrimCollate:
+    """Stack samples into a batch and cut the padding the batch does not need.
+
+    ``axes`` holds, per field, the meaning of each dimension after the batch dimension:
+    ``"D"`` for clauses of a document, ``"L"`` for tokens of a clause, anything else is
+    left alone. Clause dimensions are cut to the longest document of the batch and token
+    dimensions to its longest clause.
     """
 
-    def __init__(self, LANG='en', data_dir='data/'):
+    def __init__(self, axes, doc_lens_field, sen_lens_field):
+        self.axes = axes
+        self.doc_lens_field = doc_lens_field
+        self.sen_lens_field = sen_lens_field
 
-        self.LANG = LANG
+    def __call__(self, samples):
+        batch = [torch.stack(field) for field in zip(*samples)]
+        limits = {
+            "D": int(batch[self.doc_lens_field].max()),
+            "L": max(int(batch[self.sen_lens_field].max()), 1),
+        }
+        trimmed = []
+        for tensor, axes in zip(batch, self.axes):
+            index = (slice(None), *(slice(0, limits[axis]) if axis in limits else slice(None) for axis in axes))
+            trimmed.append(tensor[index])
+        return tuple(trimmed)
 
-        w2v_file_path = os.path.join(data_dir, LANG, 'w2v_200.txt')
-        data_path = os.path.join(data_dir, LANG, 'all_data_pair.txt')
-        vocab_path = os.path.join(data_dir, LANG, 'clause_keywords.txt')
-        folds_path = os.path.join(data_dir, LANG, 'cv_folds.json')
 
-        # Build vocabulary
-        self.vocabulary, self.word2id, self.id2word = build_vocabulary(vocab_path)
+class EcpeDataloaderFactory:
+    """Load a corpus once and build DataLoaders for any model and fold.
 
-        # Load embedding matrix
-        self.emb_matrix = load_w2v(w2v_file_path, self.vocabulary)
+    Attributes:
+        lang (str): ``"cn"`` or ``"en"``.
+        docs (list[dict]): the parsed corpus, see :func:`ecpe.data.load_data`.
+        vocabulary, word2id, id2word: see :func:`ecpe.data.build_vocabulary`.
+        emb_matrix (numpy.ndarray): word vectors aligned with the vocabulary.
+        folds (dict): cross-validation splits.
+    """
 
-        # Load data
-        self.docs = load_data(data_path)
+    def __init__(self, lang="en", data_dir="data", seed=0):
+        self.lang = lang
+        corpus_path, embedding_path, folds_path = corpus_paths(data_dir, lang)
+        for path in (corpus_path, embedding_path):
+            if not path.exists():
+                raise FileNotFoundError(f"{path} not found. Run `python -m ecpe.download --lang {lang}` first.")
 
-        # Load cross validation fold ids
-        self.fold_to_doc_ids = load_json(folds_path)
+        self.docs = load_data(corpus_path)
+        self.vocabulary, self.word2id, self.id2word = build_vocabulary(self.docs)
+        self.emb_matrix = load_w2v(embedding_path, self.vocabulary, seed=seed)
+        self.folds = load_folds(folds_path)
 
-    def get_docs_by_fold(self, FOLD_ID=1):
-        """Given index of the cross validation fold, load train and test documents
-        
-        Arguments:
-            FOLD_ID (int):
-                id of the cross validation fold, valid values are from 1 to 12
+    def split_docs(self, fold_id=1):
+        """The documents of a fold as ``{"train": [...], "val": [...], "test": [...]}``.
+        ``val`` is empty for the Chinese corpus."""
+        return split_by_fold(self.docs, self.folds, fold_id)
 
-        Returns:
-            train_docs (list[dict]):
-                list of dictionary objects containing the document and labels for train data
+    def get_docs_by_fold(self, fold_id=1):
+        """The ``(train_docs, test_docs)`` of a fold."""
+        splits = self.split_docs(fold_id)
+        return splits["train"], splits["test"]
 
-            test_docs (list[dict]):
-                same as train_docs but for test data
-        
-        """
-        
-        train_ids = self.fold_to_doc_ids[f'fold_{FOLD_ID}_train']
-        test_ids = self.fold_to_doc_ids[f'fold_{FOLD_ID}_test']
+    # Loaders over an explicit list of documents
 
-        train_docs = [doc for doc in self.docs if doc['doc_id'] in train_ids]
-        test_docs = [doc for doc in self.docs if doc['doc_id'] in test_ids]  
+    def doc_dataloader(self, docs, max_doc_len=75, max_sen_len=45, batch_size=32, shuffle=False):
+        """Clause-level loader. Batches are ``(x, sen_lens, doc_lens, y_emotion, y_cause)``."""
+        x, y_emotion, y_cause, sen_lens, doc_lens, _ = get_doc_features_batch(
+            docs, self.word2id, max_doc_len, max_sen_len
+        )
+        dataset = EcpeDataset(x, sen_lens, doc_lens, y_emotion, y_cause, n_gold=_count_pairs(docs))
+        collate = TrimCollate(["DL", "D", "", "D", "D"], doc_lens_field=2, sen_lens_field=1)
+        return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, collate_fn=collate)
 
-        return train_docs, test_docs
+    def pair_dataloader_ecpe(self, docs, max_doc_len=75, max_sen_len=45, batch_size=32, shuffle=False, candidates=None):
+        """Loader for :class:`ecpe.models.EcpePairClassifier`.
+        Batches are ``(x_pair, sen_lens, distance, y_pair)``."""
+        _, y, x, sen_lens, distance = get_pair_features_ecpe(
+            docs, self.word2id, max_doc_len, max_sen_len, candidates=candidates
+        )
+        dataset = EcpeDataset(x, sen_lens, distance, y, n_gold=_count_pairs(docs))
+        # Step 1 may propose no pair at all, and an empty dataset cannot be shuffled.
+        return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle and len(dataset) > 0)
 
-    def build_doc_dataloader(self, FOLD_ID=1, max_sen_len=30, max_doc_len=30, batch_size=32):
-        """Given index of the cross validation fold, load train and test documents, calculate document level
-           features and build pytorch dataloaders
-        
-        Arguments:
-            FOLD_ID (int):
-                id of the cross validation fold, valid values are from 1 to 12
+    def pair_dataloader_dqan(
+        self, docs, max_doc_len=75, max_sen_len=45, batch_size=128, shuffle=False, candidates=None
+    ):
+        """Loader for :class:`ecpe.models.DqanPairClassifier`. Batches are
+        ``(x_pair, sen_lens, doc_lens, pair_idx, related_dis1, related_dis2, y_pair)``."""
+        _, y, x, pair_idx, sen_lens, doc_lens, dis1, dis2 = get_pair_features_dqan(
+            docs, self.word2id, max_doc_len, max_sen_len, candidates=candidates
+        )
+        dataset = EcpeDataset(x, sen_lens, doc_lens, pair_idx, dis1, dis2, y, n_gold=_count_pairs(docs))
+        collate = TrimCollate(["DL", "D", "", "", "D", "D", ""], doc_lens_field=2, sen_lens_field=1)
+        # The model uses batch normalisation, which cannot train on a batch of one pair.
+        drop_last = shuffle and len(dataset) % batch_size == 1
+        shuffle = shuffle and len(dataset) > 0
+        return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, collate_fn=collate, drop_last=drop_last)
 
-            max_sen_len (int):
-                maximum number of tokens in each sentence, longer sentences are truncated
-                pass
+    def e2e_dataloader(self, docs, max_doc_len=75, max_sen_len=45, batch_size=32, shuffle=False):
+        """Loader for :class:`ecpe.models.E2E`. Batches are
+        ``(x, sen_lens, doc_lens, distance, y_emotion, y_cause, y_pair)``."""
+        x, y_emotion, y_cause, sen_lens, doc_lens, _ = get_doc_features_batch(
+            docs, self.word2id, max_doc_len, max_sen_len
+        )
+        y_pair, distance = get_pair_features_e2e(docs, max_doc_len)
+        dataset = EcpeDataset(x, sen_lens, doc_lens, distance, y_emotion, y_cause, y_pair, n_gold=_count_pairs(docs))
+        collate = TrimCollate(["DL", "D", "", "DD", "D", "D", "DD"], doc_lens_field=2, sen_lens_field=1)
+        return DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, collate_fn=collate)
 
-            max_doc_len (int):
-                maximum number of sentences in each document, longer documents are truncated
+    # Train and test loaders of one cross-validation fold
 
-            batch_size (int):
-                batch size for gradient descent
+    def build_doc_dataloader(self, fold_id=1, max_sen_len=45, max_doc_len=75, batch_size=32):
+        """``(train_loader, test_loader)`` of clause-level batches for a fold."""
+        return self._build(self.doc_dataloader, fold_id, max_doc_len, max_sen_len, batch_size)
 
-        Returns:
-            train_loader (DataLoader):
-                pytorch dataloader for training data
+    def build_pair_dataloader_ecpe(self, fold_id=1, max_sen_len=45, max_doc_len=75, batch_size=32):
+        """``(train_loader, test_loader)`` for the pair filter of Xia and Ding (2019),
+        with the gold emotion and cause clauses as candidates."""
+        return self._build(self.pair_dataloader_ecpe, fold_id, max_doc_len, max_sen_len, batch_size)
 
-            test_loader (DataLoader):
-                pytorch dataloader for test data
-        
-        """
-        
-        train_docs, test_docs = self.get_docs_by_fold(FOLD_ID=FOLD_ID)
+    def build_pair_dataloader_dqan(self, fold_id=1, max_sen_len=45, max_doc_len=75, batch_size=128):
+        """``(train_loader, test_loader)`` for the dual-questioning attention network,
+        with the gold emotion and cause clauses as candidates."""
+        return self._build(self.pair_dataloader_dqan, fold_id, max_doc_len, max_sen_len, batch_size)
 
-        tr_x, tr_y_emotion, tr_y_cause, tr_sen_lens, tr_doc_lens, _ = get_doc_features_batch(train_docs, self.word2id, max_doc_len, max_sen_len)
-        te_x, te_y_emotion, te_y_cause, te_sen_lens, te_doc_lens, _ = get_doc_features_batch(test_docs, self.word2id, max_doc_len, max_sen_len)
+    def build_pair_dataloader_e2e(self, fold_id=1, max_sen_len=45, max_doc_len=75, batch_size=32):
+        """``(train_loader, test_loader)`` for the end-to-end network."""
+        return self._build(self.e2e_dataloader, fold_id, max_doc_len, max_sen_len, batch_size)
 
-        train_loader = DataLoader(list(zip(tr_x, tr_y_emotion, tr_y_cause, tr_sen_lens, tr_doc_lens)), batch_size=batch_size, shuffle=True)
-        test_loader = DataLoader(list(zip(te_x, te_y_emotion, te_y_cause, te_sen_lens, te_doc_lens)), batch_size=batch_size, shuffle=True)
-
+    def _build(self, make_loader, fold_id, max_doc_len, max_sen_len, batch_size):
+        train_docs, test_docs = self.get_docs_by_fold(fold_id)
+        train_loader = make_loader(train_docs, max_doc_len, max_sen_len, batch_size, shuffle=True)
+        test_loader = make_loader(test_docs, max_doc_len, max_sen_len, batch_size, shuffle=False)
         return train_loader, test_loader
 
-    def build_pair_dataloader_ecpe(self, FOLD_ID=1, max_sen_len=30, max_doc_len=30, batch_size=32):
-        """Given index of the cross validation fold, load train and test documents, calculate pair
-           level features and build pytorch dataloaders for the following model:
-           https://aclanthology.org/P19-1096.pdf
-        
-        Arguments:
-            * same as build_doc_dataloader
 
-        Returns:
-            train_loader (DataLoader):
-                pytorch dataloader for training data
-
-            test_loader (DataLoader):
-                pytorch dataloader for test data
-        
-        """
-
-        train_docs, test_docs = self.get_docs_by_fold(FOLD_ID=FOLD_ID)
-
-        train_features = get_pair_features_ecpe(train_docs, self.word2id, max_doc_len, max_sen_len)
-        test_features = get_pair_features_ecpe(test_docs, self.word2id, max_doc_len, max_sen_len)
-
-        train_loader = DataLoader(list(zip(*train_features)), batch_size=batch_size, shuffle=True)
-        test_loader = DataLoader(list(zip(*test_features)), batch_size=batch_size, shuffle=True)
-
-        return train_loader, test_loader
-
-    def build_pair_dataloader_dqan(self, FOLD_ID=1, max_sen_len=30, max_doc_len=30, batch_size=32):
-        """Given index of the cross validation fold, load train and test documents, calculate pair
-           level features and build pytorch dataloaders for the following model:
-           https://arxiv.org/pdf/2104.07221.pdf
-        
-        Arguments:
-            * same as build_doc_dataloader
-
-        Returns:
-            train_loader (DataLoader):
-                pytorch dataloader for training data
-
-            test_loader (DataLoader):
-                pytorch dataloader for test data
-        
-        """
-
-        train_docs, test_docs = self.get_docs_by_fold(FOLD_ID=FOLD_ID)
-
-        train_features = get_pair_features_dqan(train_docs, self.word2id, max_doc_len, max_sen_len)
-        test_features = get_pair_features_dqan(test_docs, self.word2id, max_doc_len, max_sen_len)
-
-        train_loader = DataLoader(list(zip(*train_features)), batch_size=batch_size, shuffle=True)
-        test_loader = DataLoader(list(zip(*test_features)), batch_size=batch_size, shuffle=True)
-
-        return train_loader, test_loader
-
-    def build_pair_dataloader_e2e(self, FOLD_ID=1, max_doc_len=30, batch_size=32):
-        """Given index of the cross validation fold, load train and test documents, calculate pair
-           level features and build pytorch dataloaders for the following model:
-           https://aaditya-singh.github.io/data/ECPE.pdf
-        
-        Arguments:
-            * same as build_doc_dataloader
-
-        Returns:
-            train_loader (DataLoader):
-                pytorch dataloader for training data
-
-            test_loader (DataLoader):
-                pytorch dataloader for test data
-        
-        """
-
-        train_docs, test_docs = self.get_docs_by_fold(FOLD_ID=FOLD_ID)
-
-        train_features = get_pair_features_e2e(train_docs, max_doc_len)
-        test_features = get_pair_features_e2e(test_docs, max_doc_len)
-
-        train_loader = DataLoader(list(zip(*train_features)), batch_size=batch_size, shuffle=True)
-        test_loader = DataLoader(list(zip(*test_features)), batch_size=batch_size, shuffle=True)
-
-        return train_loader, test_loader
+def _count_pairs(docs):
+    return len(gold_pair_ids(docs))

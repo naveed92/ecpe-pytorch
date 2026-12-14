@@ -1,54 +1,46 @@
-import torch
-import torch.nn as nn
-import torch.nn.functional as F
-from models.components import LstmSentEncoder, LstmDocEncoder
+"""Single-task clause classifier."""
 
-from src.utils import lengths_to_mask
+from __future__ import annotations
+
+import torch
+from torch import nn
+
+from ecpe.models.components import LstmDocEncoder, LstmSentEncoder
+
 
 class HBiLstmClassifier(nn.Module):
-    
-    def __init__(self, emb_matrix, s_lstm_dim=32, d_lstm_dim=32, n_class=2, p_dropout=0.2):
+    """Hierarchical BiLSTM that labels every clause of a document.
+
+    A word-level BiLSTM with attention encodes each clause and a clause-level BiLSTM
+    classifies it in context. Train it on emotion labels or on cause labels.
+    """
+
+    def __init__(
+        self,
+        emb_matrix,
+        s_lstm_dim=100,
+        d_lstm_dim=100,
+        n_class=2,
+        p_dropout=0.2,
+        p_dropout_out=0.0,
+        freeze_embeddings=True,
+    ):
         super().__init__()
+        self.sent_encoder = LstmSentEncoder(emb_matrix, s_lstm_dim, p_dropout, freeze_embeddings)
+        self.doc_encoder = LstmDocEncoder(self.sent_encoder.output_dim, d_lstm_dim, p_dropout_out, n_class)
 
-        self.n_hidden = s_lstm_dim * 2
-        
-        self.p_dropout = p_dropout
-        self.n_class = n_class
-
-        self.sent_encoder = LstmSentEncoder(emb_matrix, s_lstm_dim, p_dropout)
-        self.doc_encoder = LstmDocEncoder(self.n_hidden, d_lstm_dim, p_dropout, n_class)
-    
     def forward(self, x, sent_lens, doc_lens):
+        """
+        Args:
+            x: ``(batch, max_doc_len, max_sent_len)`` word ids.
+            sent_lens: ``(batch, max_doc_len)`` clause lengths.
+            doc_lens: ``(batch,)`` number of clauses per document.
 
-        # x -> (batch_size, max_doc_len, max_sent_len)
-        # sent_lens -> (batch_size, max_doc_len)
-        # doc_lens -> (batch_size)
+        Returns:
+            Logits of shape ``(batch, max_doc_len, n_class)``.
+        """
+        return self.doc_encoder(self.sent_encoder(x, sent_lens), doc_lens)
 
-        """Get max sentence and document lengths"""
-        max_doc_len, max_sent_len = x.shape[1], x.shape[2]
-
-        h_att = self.sent_encoder(x, sent_lens, max_sent_len)
-
-        h_att_reshaped = h_att.reshape(-1, max_doc_len, self.n_hidden) # (batch_size, max_doc_len, n_hidden)
-
-        h_out = self.doc_encoder(h_att_reshaped, doc_lens, max_doc_len)
-
-        return h_out
-        
-    def loss(self, h_out, sent_lens, doc_lens, y):
-
-        max_doc_len = sent_lens.shape[-1]
-        
-        h_softmax = F.softmax(h_out, dim=-1)
-        
-        doc_mask = lengths_to_mask(doc_lens, max_len=max_doc_len)
-
-        weights = doc_mask.float().unsqueeze(2).repeat((1,1, self.n_class))
-
-        loss = F.binary_cross_entropy(h_softmax.float(), y.float(), weight=weights, reduction='mean')
-        
-        return loss
-    
-    def predict(self, h_out):
-        return torch.argmax(h_out, dim=-1)
-
+    @staticmethod
+    def predict(logits):
+        return torch.argmax(logits, dim=-1)

@@ -1,183 +1,173 @@
+"""Corpus parsing, vocabulary, pre-trained word vectors and cross-validation folds."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from pathlib import Path
+
 import numpy as np
 
-# TODO: Dynamic Padding
+logger = logging.getLogger(__name__)
+
+LANGUAGES = ("cn", "en")
+PAD_TOKEN = "PAD"
+OOV_TOKEN = "OOV"
+
+CORPUS_FILE = "all_data_pair.txt"
+EMBEDDING_FILE = "w2v_200.txt"
+FOLDS_FILE = "cv_folds.json"
+N_FOLDS = 10
+
+_PAIR_RE = re.compile(r"\(\s*(\d+)\s*,\s*(\d+)\s*\)")
+
+
 def load_data(input_path):
-    """Read ECPE format training data in list of dictionary format
-    
-    Arguments:
-        input_path (string):
-            path of .txt file containing data to load
+    """Read a corpus in the ECPE text format.
+
+    Each document is a header line ``<doc_id> <n_clauses>``, a line listing the gold
+    ``(emotion_clause, cause_clause)`` pairs, then one line per clause::
+
+        1 3
+         (2, 2),
+        1,null,null,That day Jobs walked into the lobby ...
+        2,surprise,was startled by,who was startled by his unkempt hair and attire
+        3,null,null,that he would n't leave until they gave him a job .
+
+    Clause indices are 1-based. Tokens are lower-cased.
 
     Returns:
-        docs (list[dict]):
-            list of dictionaries where each element of the list corresponds to one document
+        list[dict]: one dictionary per document with keys ``doc_id`` (int), ``pairs``
+        (list of ``(emotion_clause, cause_clause)`` tuples) and ``sentences``, a list of
+        dictionaries with keys ``sent_id`` (int), ``tokens`` (list[str]), ``emotion`` (the
+        emotion category or ``"null"``) and ``phrase`` (the emotion keyword or ``"null"``).
     """
+    with open(input_path, encoding="utf-8") as f:
+        lines = [line.rstrip("\n") for line in f]
 
-    # List to store documents
     docs = []
+    i = 0
+    while i < len(lines):
+        if not lines[i].strip():
+            i += 1
+            continue
 
-    input_file = open(input_path, 'r', encoding='UTF-8')
+        header = lines[i].split()
+        if len(header) != 2:
+            raise ValueError(f"{input_path}:{i + 1}: expected '<doc_id> <n_clauses>', got {lines[i]!r}")
+        doc_id, doc_len = int(header[0]), int(header[1])
+        clause_lines = lines[i + 2 : i + 2 + doc_len]
+        if len(clause_lines) != doc_len:
+            raise ValueError(f"{input_path}: document {doc_id} is truncated")
 
-    # Read line by line
-    while True:
-        # Read first line of documnet
-        line = input_file.readline()
+        pairs = [(int(e), int(c)) for e, c in _PAIR_RE.findall(lines[i + 1])]
+        sentences = []
+        for line in clause_lines:
+            # Only the first three commas are separators; the clause text may contain more.
+            sent_id, emotion, phrase, text = line.split(",", 3)
+            sentences.append(
+                {
+                    "sent_id": int(sent_id),
+                    "tokens": text.lower().split(),
+                    "emotion": emotion.strip(),
+                    "phrase": phrase.strip(),
+                }
+            )
 
-        # Empty line denotes end of file
-        if line == '': break
+        docs.append({"doc_id": doc_id, "pairs": pairs, "sentences": sentences})
+        i += 2 + doc_len
 
-        # Initialize data containers
-        doc = {}
-        sents = []
-
-        # split line by whitespace to get document id and length
-        doc_id, doc_len = line.strip().split()
-        doc_id, doc_len = int(doc_id), int(doc_len)
-
-        # Read line containing pairs and evaluate as list of tuples
-        pairs = eval('[' + input_file.readline().strip() + ']')
-        
-        # Iterate over sentences
-        for i in range(doc_len):
-            # Read line
-            line = input_file.readline().strip()
-            splitted = line.split(',')
-
-            # First 3 elements correspond to sentence id, emotion tag, and the emotion's token span
-            sent_id, emotion, phrase = splitted[0], splitted[1], splitted[2]
-
-            # Join all remaining parts to get the sentence
-            words = ','.join(splitted[3:])
-
-            # Split words by whitespace (words are pre-tokenized)
-            tokens = [word.lower() for word in words.split()]
-
-            # Append sentence data to document
-            sent = {}
-            sent['sent_id'] = sent_id
-            sent['tokens'] = tokens
-            sent['emotion'] = emotion.strip()
-            sent['phrase'] = phrase.strip()
-            sents.append(sent)
-            
-        if len(pairs) == 1 and type(pairs[0]) == list:
-            pairs = pairs[0]
-
-        # Append document data to output
-        doc['doc_id'] = doc_id
-        doc['pairs'] = pairs
-        doc['sentences'] = sents
-        docs.append(doc)
-    
-    print('load data done!\n')
+    logger.info("Loaded %d documents from %s", len(docs), input_path)
     return docs
 
-"""TODO: Set padding element"""
-def build_vocabulary(train_file_path, pad_token='PAD', oov_token='OOV'):
-    """ Build a vocabulary from input text file containing training data
-    
-    Arguments:
-        train_file_path (str): path to txt file where each line is comma delimited and last element of each line is 
-                               a tokenized sentence where tokens are separated by whitespace
-         pad_token (str): Padding token
-        oov_token (str): Token for out of vocabulary elements
+
+def build_vocabulary(docs, pad_token=PAD_TOKEN, oov_token=OOV_TOKEN):
+    """Build a vocabulary from every token in ``docs``.
+
+    Words are sorted, so the same corpus always yields the same ids. The padding token
+    gets id 0 and the out-of-vocabulary token the last id.
 
     Returns:
-        words (list): list of unique tokens in dataset
-        word_idx (dict): dictionary mapping unqiue tokens to id
-        word_idx_rev (dict): dictionary matpping ids to unique tokens
-        
+        (words, word2id, id2word): the word list, where ``words[i]`` has id ``i``, and
+        the two lookup dictionaries.
     """
-    
-    # Build vocabulary
-    words = []
-    inputFile1 = open(train_file_path, 'r', encoding='UTF-8')
-    for line in inputFile1.readlines():
-        line = line.strip().split(',')
-        clause = line[-1]
-        tokens = [word.lower() for word in clause.split()]
-        words.extend(tokens)
-    words = set(words) 
-    word_idx = dict((c, k + 1) for k, c in enumerate(words))
-    word_idx_rev = dict((k + 1, c) for k, c in enumerate(words))
+    tokens = {token for doc in docs for sent in doc["sentences"] for token in sent["tokens"]}
+    tokens -= {pad_token, oov_token}
+    words = [pad_token] + sorted(tokens) + [oov_token]
+    word2id = {word: i for i, word in enumerate(words)}
+    id2word = dict(enumerate(words))
+    return words, word2id, id2word
 
-    word_idx[pad_token] = 0
-    word_idx_rev[0] = pad_token
 
-    word_idx[oov_token] = len(words) + 1
-    word_idx_rev[len(words) + 1] = oov_token
+def load_w2v(embedding_path, vocabulary, seed=0):
+    """Build the embedding matrix for ``vocabulary`` from a word2vec text file.
 
-    words = [pad_token] + list(words) + [oov_token]
-    
-    return words, word_idx, word_idx_rev
+    The file holds one ``word v1 v2 ...`` row per word, optionally preceded by a
+    ``<n_words> <dim>`` header line.
 
-"""TODO: Set mean and variance of distribution when sampling for words with no pre-trained vector"""
-def load_w2v(embedding_path, vocabulary):
-    """Load text file holding word2vec embeddings and extract vector for each word in provided vocabulary list
-       if vocab word does not exist in word2vec, then generate it randomly
-   
-   Arguments:
-   embeddings_path (str): path to txt file containing pre-trained word embeddings
-                           first line contains 2 values, number of words and embedding dimension, separated by whitespace
-                           second line onwards contains pairs of unique words and embedding vectors separated by whitespace,
-                           where the first element is the word and second element onwards are embedding values
-    vocabulary (list): list of unique tokens 
-    
     Returns:
-    embedding (list): list of embedding vectors which corresponds to input vocabulary
-    
+        numpy.ndarray: float32 array of shape ``(len(vocabulary), dim)`` whose row ``i``
+        is the vector of ``vocabulary[i]``. Row 0 (padding) is zero. Words without a
+        pre-trained vector, and the out-of-vocabulary token in the last row, are drawn
+        from U(-0.1, 0.1) with the given seed.
     """
-    
-    print('\nload embedding...')
-    
-    w2v = {}
-    input_file = open(embedding_path, 'r', encoding='UTF-8')
-    _, embedding_dim = input_file.readline().split()
-    embedding_dim = int(embedding_dim)
-    for line in input_file.readlines():
-        line = line.strip().split(' ')
-        word, embedding = line[0], line[1:]
-        w2v[word] = embedding
+    wanted = set(vocabulary)
+    vectors = {}
+    with open(embedding_path, encoding="utf-8") as f:
+        first = f.readline().rstrip("\n")
+        if not re.fullmatch(r"\d+ \d+", first):  # no header: the first line is a vector
+            f.seek(0)
+        for line in f:
+            word, _, values = line.rstrip("\n").partition(" ")
+            if word in wanted:
+                vectors[word] = np.array(values.split(), dtype=np.float32)
 
-    embedding = [list(np.zeros(embedding_dim))]
-    hit = 0
-    for item in vocabulary:
-        if item in w2v:
-            vec = list(map(float, w2v[item]))
-            hit += 1
-        else:
-            # Randomly initialize
-            vec = list(np.random.rand(embedding_dim) / 5. - 0.1)
-        embedding.append(vec)
+    if not vectors:
+        raise ValueError(f"No vocabulary word has a vector in {embedding_path}")
+    dim = len(next(iter(vectors.values())))
 
-        ### add a noisy embedding in the end for out of vocabulary words
-        embedding.extend([list(np.random.rand(embedding_dim) / 5. - 0.1)])
+    rng = np.random.default_rng(seed)
+    embedding = rng.uniform(-0.1, 0.1, size=(len(vocabulary), dim)).astype(np.float32)
+    embedding[0] = 0.0
+    for i, word in enumerate(vocabulary):
+        if word in vectors:
+            embedding[i] = vectors[word]
 
-    embedding = np.array(embedding)
-    
-    # Prints
-    print('w2v_file: {}\nall_words: {} hit_words: {}'.format(embedding_path, len(vocabulary), hit))
-    print("embedding.shape: {}".format(embedding.shape))
-    print("load embedding done!\n")
-    
+    logger.info(
+        "Embeddings: %d of %d words have a pre-trained vector in %s",
+        len(vectors),
+        len(vocabulary),
+        embedding_path,
+    )
     return embedding
 
-"""TODO: Fix n_pos size"""
-def gen_pos_embedding(n_pos=200, dim=50):
-    """Generate positional embeddigns given number of positions and desired embedding dimension
-       embedding for position 1 is always assigned a zero vector
-    
-    Arguments:
-        n_pos (int): number of positions 
-        dim (int): embedding dimenson
-    
-    Returns:
-        embedding_pos (np.Array): numpy array of shape (n_pos+1, dim)
-    
-    """
-    
-    embedding_pos = np.random.normal(loc=0.0, scale=0.1, size=(n_pos+1, dim))
-    embedding_pos[0] = 0.0
-    print("embedding_pos.shape: {}".format(embedding_pos.shape))
-    return embedding_pos
 
+def load_folds(folds_path):
+    """Load the cross-validation splits: ``fold_<k>_<split>`` mapped to lists of document ids."""
+    with open(folds_path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def split_by_fold(docs, folds, fold_id):
+    """Split ``docs`` into the train, validation and test documents of one fold.
+
+    Returns:
+        dict: ``{"train": [...], "val": [...], "test": [...]}``. ``val`` is empty when
+        the corpus has no validation split (the Chinese corpus).
+    """
+    if f"fold_{fold_id}_test" not in folds:
+        raise ValueError(f"Unknown fold {fold_id!r}; folds are numbered 1 to {N_FOLDS}")
+    splits = {}
+    for name in ("train", "val", "test"):
+        ids = set(folds.get(f"fold_{fold_id}_{name}", []))
+        splits[name] = [doc for doc in docs if doc["doc_id"] in ids]
+    return splits
+
+
+def corpus_paths(data_dir, lang):
+    """Paths of the corpus, embedding and fold files of a language under ``data_dir``."""
+    if lang not in LANGUAGES:
+        raise ValueError(f"lang must be one of {LANGUAGES}, got {lang!r}")
+    root = Path(data_dir) / lang
+    return root / CORPUS_FILE, root / EMBEDDING_FILE, root / FOLDS_FILE
