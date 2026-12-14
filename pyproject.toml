@@ -20,6 +20,7 @@ dependencies = ["numpy>=1.21", "torch>=1.12"]
 
 [project.optional-dependencies]
 dev = ["pytest>=7", "ruff>=0.4"]
+docs = ["pdoc>=14"]
 
 [project.scripts]
 ecpe-download = "ecpe.download:main"

@@ -1,6 +1,7 @@
 # ecpe-pytorch
 
 [![CI](https://github.com/naveed92/ecpe-pytorch/actions/workflows/ci.yml/badge.svg)](https://github.com/naveed92/ecpe-pytorch/actions/workflows/ci.yml)
+[![Docs](https://github.com/naveed92/ecpe-pytorch/actions/workflows/docs.yml/badge.svg)](https://naveed92.github.io/ecpe-pytorch/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 PyTorch implementations of three approaches to **Emotion-Cause Pair Extraction (ECPE)**,
@@ -153,6 +154,9 @@ the `build_` prefix take a list of documents instead, which is how the validatio
 and the candidates of a two-step pipeline are passed. `factory.docs` holds the parsed
 corpus if you only need the data; see [data/README.md](data/README.md) for its format.
 
+The [API reference](https://naveed92.github.io/ecpe-pytorch/) documents every module and
+is rebuilt from the docstrings on each push to `main`.
+
 ## Data
 
 The corpora and their 200-dimensional word vectors are downloaded from the repositories
@@ -220,6 +224,9 @@ pip install -e ".[dev]"
 pytest          # runs in a few seconds on a synthetic corpus, no download needed
 ruff check . && ruff format --check .
 ```
+
+To preview the API reference locally, run `pip install -e ".[docs]"` and then
+`pdoc ecpe --docformat google`.
 
 ## History
 
